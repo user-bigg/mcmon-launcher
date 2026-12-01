@@ -5,6 +5,7 @@ import type { CacheEntry, ResponseCache } from './cache';
 import { isValidNick } from '@shared/launch';
 import { integer, isoTime, isRecord } from './guards';
 import { parseErrorBody } from './parse';
+import { RequestLane } from './request-lane';
 
 export type Headers = Record<string, string>;
 
@@ -41,6 +42,7 @@ export interface GetOptions<T> {
   auth?: 'optional';
   store?: (body: unknown) => unknown;
   revalidate?: boolean;
+  lane?: 'cards';
 }
 
 export type SendMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -91,6 +93,8 @@ const LOCAL_LIMIT_CODES: readonly string[] = [
 // launcher adds no pause of its own on top of a 429.
 const UNPAUSED_BUCKETS: readonly RateBucket[] = ['skin', 'cape'];
 const MAX_ERROR_LIMIT = 10_000;
+const MAX_PARALLEL_CARDS = 8;
+const CARD_STOP_CODES: readonly SiteError['code'][] = ['offline', 'timeout', 'rate-limited'];
 
 export const DEBUG_SLOW_ENV = 'MCMONITOR_DEBUG_SLOW_MS';
 
@@ -249,6 +253,12 @@ function banOf(body: unknown): PlayBan {
   };
 }
 
+// What ended this request would end the ones behind it too: they fall back to what is kept
+// instead of going through the same timeouts one by one.
+function stopsCards(error: unknown): boolean {
+  return error instanceof TransportError && CARD_STOP_CODES.includes(error.error.code);
+}
+
 function failed(error: unknown): { ok: false; error: SiteError } {
   return {
     ok: false,
@@ -264,6 +274,7 @@ export interface SiteReader {
 export class SiteHttp {
   private readonly blockedUntil = new Map<RateBucket, number>();
   private readonly flights = new Map<string, Promise<unknown>>();
+  private readonly cards = new RequestLane(MAX_PARALLEL_CARDS, stopsCards);
 
   constructor(private readonly options: SiteHttpOptions) {}
 
@@ -349,9 +360,8 @@ export class SiteHttp {
       return stale(blocked);
     }
     const etag = cachedValue === null || token !== null ? null : (cached?.etag ?? null);
-    let response: Response;
-    try {
-      response = await this.request(
+    const ask = (): Promise<Response> =>
+      this.request(
         url,
         {
           method: 'GET',
@@ -361,6 +371,9 @@ export class SiteHttp {
         etag,
         true,
       );
+    let response: Response;
+    try {
+      response = await (get.lane === 'cards' ? this.cards.run(ask) : ask());
     } catch (error) {
       const siteError = error instanceof TransportError ? error.error : transportError(error);
       if (token !== null && this.rejected(token, siteError)) {

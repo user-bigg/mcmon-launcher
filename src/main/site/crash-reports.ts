@@ -1,4 +1,5 @@
 import type { CrashReportPacket, CrashUpload } from '@shared/telemetry';
+import type { SiteError } from '@shared/site';
 import type { Posted } from './http';
 
 export type CrashReportHeader = Omit<CrashReportPacket, keyof CrashUpload>;
@@ -11,7 +12,15 @@ export interface CrashReportsOptions {
 }
 
 export const CRASH_RETRY_MS = 60_000;
-const RETRIED = new Set(['offline', 'timeout', 'server-error']);
+// A timer may fire a moment early, while the pause set by the 429 is still on.
+const RETRY_AFTER_MARGIN_MS = 1000;
+const RETRIED = new Set(['offline', 'timeout', 'server-error', 'rate-limited']);
+
+function retryDelayMs(error: SiteError): number {
+  return error.retryAfterS === undefined
+    ? CRASH_RETRY_MS
+    : Math.max(CRASH_RETRY_MS, error.retryAfterS * 1000 + RETRY_AFTER_MARGIN_MS);
+}
 
 // The site skips a repeat with the same launch_id, so only a report that has one is sent again.
 export async function sendCrashReport(
@@ -27,7 +36,7 @@ export async function sendCrashReport(
     options.log(`crash report: not sent (${first.error.code})`);
     return false;
   }
-  await options.sleep(CRASH_RETRY_MS);
+  await options.sleep(retryDelayMs(first.error));
   const second = await options.post(packet);
   if (!second.ok) {
     options.log(`crash report: not sent (${second.error.code})`);

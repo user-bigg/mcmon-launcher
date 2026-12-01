@@ -160,6 +160,7 @@ export class SiteClient {
       parse: parseServerCard,
       fallbackTtlMs: LIST_TTL_MS,
       auth: 'optional',
+      lane: 'cards',
       store: withoutPersonal,
     });
     await this.options.ceilingReady;

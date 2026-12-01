@@ -187,8 +187,11 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             prerelease=(--prerelease)
           fi
+          notes="### Install
+          - Windows 10 and 11 — \`mcmonitor-launcher-$VERSION-win-x64.exe\`. If you see \"Windows protected your PC\", click \"More info\" → \"Run anyway\".
+          - macOS on Apple Silicon — \`mcmonitor-launcher-$VERSION-mac-arm64.dmg\`. If macOS won't open the launcher, go to System Settings → Privacy & Security and click \"Open Anyway\"."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft "${prerelease[@]}" \
             --title "MC Monitor Launcher $VERSION" \
-            --notes "SHA-256: see SHA256SUMS.txt"
+            --notes "$notes"

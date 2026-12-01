@@ -45,8 +45,22 @@ describe('sendCrashReport', () => {
     expect(opts.post).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [5, CRASH_RETRY_MS],
+    [60, 61_000],
+    [600, 601_000],
+  ])('after a 429 with Retry-After %i tries once more in %i ms', async (retryAfterS, delayMs) => {
+    const opts = options([
+      { ok: false, error: { code: 'rate-limited', status: 429, retryAfterS } },
+      { ok: true },
+    ]);
+    await expect(sendCrashReport(opts, report)).resolves.toBe(true);
+    expect(opts.sleep).toHaveBeenCalledWith(delayMs);
+    expect(opts.post).toHaveBeenCalledTimes(2);
+  });
+
   it('does not repeat a refused report or one without launch_id', async () => {
-    const refused = options([{ ok: false, error: { code: 'rate-limited', retryAfterS: 60 } }]);
+    const refused = options([{ ok: false, error: { code: 'invalid-request', status: 422 } }]);
     await expect(sendCrashReport(refused, report)).resolves.toBe(false);
     const anonymous = options([{ ok: false, error: { code: 'offline' } }]);
     const withoutLaunch: CrashUpload = { ...report };
