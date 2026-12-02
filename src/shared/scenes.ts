@@ -25,6 +25,7 @@ export const LAYER_ANIMATIONS = [
   'pulse',
   'quarter',
   'rise',
+  'shed',
   'sway',
   'twinkle',
 ] as const;

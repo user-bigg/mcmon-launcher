@@ -633,6 +633,10 @@ onBeforeUnmount(() => {
     animation: lx-blip var(--lx-anim-dur) linear var(--lx-anim-delay) infinite backwards;
   }
 
+  .landscape-anim-shed {
+    animation: lx-shed var(--lx-anim-dur) linear var(--lx-anim-delay) infinite backwards;
+  }
+
   .landscape:not(.is-running) .landscape-anim {
     animation-play-state: paused;
   }
@@ -903,6 +907,27 @@ onBeforeUnmount(() => {
   100% {
     opacity: 0;
     transform: translate(calc(var(--lx-anim-amp) * 1%), -25%);
+  }
+}
+
+@keyframes lx-shed {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+
+  10%,
+  60% {
+    opacity: 1;
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: translate(
+      calc(var(--lx-anim-amp) * -40% / 384),
+      calc(var(--lx-anim-amp) * 100% / 176)
+    );
   }
 }
 

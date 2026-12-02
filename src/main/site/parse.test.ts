@@ -557,7 +557,7 @@ describe('scenes', () => {
     expect(rainAnim({ type: 'twinkle', dur: 2, steps: 0 })).not.toHaveProperty('steps');
   });
 
-  it.each(['launch', 'liftoff', 'ignite', 'quarter', 'puff'])(
+  it.each(['launch', 'liftoff', 'ignite', 'quarter', 'puff', 'shed'])(
     'animation type %s is kept as it is',
     (type) => {
       expect(rainAnim({ type, dur: 12, still: 0 })).toMatchObject({ type, dur: 12, still: 0 });
