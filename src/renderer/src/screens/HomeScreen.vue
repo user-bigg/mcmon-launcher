@@ -63,7 +63,10 @@ const listStatus = computed(() => {
   return status === 'ready' && !ownList.value ? 'loading' : status;
 });
 
-const title = computed(() => greeting(accounts.player.value?.name ?? '', now()));
+const title = computed(() => {
+  const name = accounts.player.value?.name ?? '';
+  return name === '' ? ru.home.titleNoName : greeting(name, now());
+});
 const hasFavorites = computed(() => favorites.servers.value.length > 0);
 const favoritesOnline = computed(() =>
   favorites.servers.value.reduce((sum, server) => sum + server.online, 0),

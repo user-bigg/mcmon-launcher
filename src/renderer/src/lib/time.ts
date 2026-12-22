@@ -153,15 +153,6 @@ export function duration(totalSeconds: number): string {
 
 export function greeting(name: string, now: Date = new Date()): string {
   const hour = moscowHour(now);
-  if (name === '') {
-    if (hour < 5) {
-      return ru.time.greetingPlain.night;
-    }
-    if (hour < 12) {
-      return ru.time.greetingPlain.morning;
-    }
-    return hour < 18 ? ru.time.greetingPlain.day : ru.time.greetingPlain.evening;
-  }
   if (hour < 5) {
     return fill(ru.time.greetingNight, { name });
   }

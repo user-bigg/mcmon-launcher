@@ -101,13 +101,6 @@ describe('formatting', () => {
     expect(greeting('A', new Date('2026-10-03T16:00:00Z'))).toBe('Добрый вечер, A');
   });
 
-  it('greeting without an account — no comma and no empty name', () => {
-    expect(greeting('', new Date('2026-10-03T01:00:00Z'))).toBe('Доброй ночи');
-    expect(greeting('', new Date('2026-10-03T06:00:00Z'))).toBe('Доброе утро');
-    expect(greeting('', new Date('2026-10-03T12:00:00Z'))).toBe('Добрый день');
-    expect(greeting('', new Date('2026-10-03T16:00:00Z'))).toBe('Добрый вечер');
-  });
-
   it('rough duration: hours rounded up, under an hour — minutes, at least one', () => {
     expect(durationCoarse(5 * 3600 + 1800)).toBe('6\u00a0ч');
     expect(durationCoarse(24 * 3600)).toBe('24\u00a0ч');

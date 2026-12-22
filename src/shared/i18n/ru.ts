@@ -122,12 +122,6 @@ export const ru = typesetTree({
     greetingDay: 'Добрый день, {name}',
     greetingEvening: 'Добрый вечер, {name}',
     greetingNight: 'Доброй ночи, {name}',
-    greetingPlain: {
-      night: 'Доброй ночи',
-      morning: 'Доброе утро',
-      day: 'Добрый день',
-      evening: 'Добрый вечер',
-    },
   },
   state: {
     loading: 'Загружаем…',
@@ -249,6 +243,7 @@ export const ru = typesetTree({
     fabric: 'Fabric',
   },
   home: {
+    titleNoName: 'Серверы Minecraft',
     favoritesOnline: 'На избранных серверах сейчас {count}',
     catalogOnline: '{servers} · {players} онлайн',
     topEyebrow: 'Сейчас больше всего игроков',

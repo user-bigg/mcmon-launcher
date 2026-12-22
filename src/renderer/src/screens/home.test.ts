@@ -31,9 +31,9 @@ describe('home screen', () => {
     expect(app.find('h1').text()).toBe(fill(ru.time.greetingDay, { name: 'Frostbyte' }));
   });
 
-  it('without a game account the greeting has no comma and no name', async () => {
+  it('without a nickname the title names the servers instead of a greeting', async () => {
     const mounted = await mountScreen('/', { demo: false });
-    expect(mounted.app.find('h1').text()).toBe(ru.time.greetingPlain.day);
+    expect(mounted.app.find('h1').text()).toBe(ru.home.titleNoName);
   });
 
   it('continue, three favorites, a paid slot', async () => {
