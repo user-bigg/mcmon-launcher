@@ -39,7 +39,7 @@ const mods = useMods();
 const catalogSize = ref<number | null>(null);
 watchEffect(() => {
   const query = catalog.listQuery.value;
-  if (query !== null && query.q === '' && catalog.status.value === 'ready') {
+  if (query?.q === '' && catalog.status.value === 'ready') {
     catalogSize.value = catalog.total.value;
   }
 });

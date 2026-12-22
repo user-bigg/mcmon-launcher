@@ -123,7 +123,7 @@ function writeSeenCrash(at: string): void {
 export type JobResolver = (instanceId: string) => LaunchJob | null;
 
 function sameFailure(a: LaunchFailureRecord | null, b: LaunchFailureRecord | null): boolean {
-  return a !== null && b !== null && a.operationId === b.operationId && a.at === b.at;
+  return a !== null && a.operationId === b?.operationId && a.at === b.at;
 }
 
 function currentFailure(state: LaunchState): LaunchFailureRecord | null {

@@ -98,8 +98,7 @@ export function createCatalog(
 
   const servers = computed(() => list.value.data);
   const listMatchesQuery = (): boolean =>
-    listQuery.value !== null &&
-    listQuery.value.q === query.value.q &&
+    listQuery.value?.q === query.value.q &&
     listQuery.value.sort === query.value.sort &&
     listQuery.value.access === query.value.access &&
     listQuery.value.version === query.value.version;

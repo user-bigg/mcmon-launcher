@@ -56,7 +56,7 @@ onMounted(() => {
 
 const ownList = computed(() => {
   const loaded = catalog.listQuery.value;
-  return loaded !== null && loaded.q === '' && loaded.sort === 'online';
+  return loaded?.q === '' && loaded.sort === 'online';
 });
 const listStatus = computed(() => {
   const status = catalog.status.value;

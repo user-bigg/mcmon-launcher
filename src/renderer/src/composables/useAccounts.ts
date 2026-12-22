@@ -221,7 +221,7 @@ export function createAccounts(context: LauncherContext): AccountsStore {
       return pinnedNick.value;
     }
     const current = active.value;
-    return current !== null && current.provider === 'nick' ? current : nick.value;
+    return current?.provider === 'nick' ? current : nick.value;
   });
   const playNick = computed(() => playIdentity.value?.name ?? null);
   const player = computed(() => active.value);

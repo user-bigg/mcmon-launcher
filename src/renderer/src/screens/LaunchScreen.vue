@@ -224,9 +224,7 @@ const errorAny = computed(() =>
   error.value === null || ban.value !== null ? null : errorView(error.value),
 );
 const errorText = computed(() => (modsRefused.value ? null : errorAny.value));
-const crashed = computed(
-  () => view.value !== null && launch.crashed.value === view.value.instanceId,
-);
+const crashed = computed(() => view.value?.instanceId === launch.crashed.value);
 const phase = computed(() => (mine.value ? launch.phase.value : 'idle'));
 const percent = computed(() => progress.value?.percent ?? 0);
 
@@ -248,7 +246,7 @@ const concealOnStart = computed({
 const hostParts = computed(() =>
   (view.value?.host ?? '').split(/(?<=[.:])/).filter((part) => part !== ''),
 );
-const launcherOnly = computed(() => view.value !== null && view.value.host === null);
+const launcherOnly = computed(() => view.value?.host === null);
 const serverMemory = useServerMemory();
 const memory = computed(() => {
   const session = mine.value ? launch.session.value : null;

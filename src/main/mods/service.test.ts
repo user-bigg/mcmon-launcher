@@ -154,7 +154,7 @@ describe('mods service', () => {
     ['68', 'emotecraft', false],
   ])('refuses to turn %j %j %j', async (serverId, slug, on) => {
     const { service } = setup();
-    expect(await service.setServerOptional(serverId as number, slug, on as boolean)).toEqual({
+    expect(await service.setServerOptional(serverId, slug, on)).toEqual({
       ok: false,
       error: { code: 'invalid-request' },
     });
@@ -168,7 +168,7 @@ describe('mods service', () => {
     { serverId: 68 },
   ])('refuses the server query %j', async (query) => {
     const { service } = setup();
-    expect(await service.serverPlan(query as never)).toEqual({
+    expect(await service.serverPlan(query)).toEqual({
       ok: false,
       error: { code: 'invalid-request' },
     });

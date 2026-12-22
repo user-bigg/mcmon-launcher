@@ -54,8 +54,7 @@ export function iconId(url: string): string {
 export function isAllowedAsset(url: string, hosts: ReadonlySet<string>): boolean {
   const parsed = URL.parse(url);
   return (
-    parsed !== null &&
-    parsed.protocol === 'https:' &&
+    parsed?.protocol === 'https:' &&
     parsed.username === '' &&
     parsed.password === '' &&
     hosts.has(parsed.host)

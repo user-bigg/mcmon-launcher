@@ -152,7 +152,7 @@ async function refreshLive(): Promise<void> {
   await catalog.refreshLive([serverId]);
   const live = catalog.server(serverId);
   const current = card.value;
-  if (live !== undefined && current !== null && current.id === live.id) {
+  if (live !== undefined && current?.id === live.id) {
     card.value = {
       ...current,
       online: live.online,

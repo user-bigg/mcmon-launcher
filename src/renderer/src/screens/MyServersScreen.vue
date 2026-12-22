@@ -241,12 +241,7 @@ function filled(template: string, key: string, value: number | null): string | n
 const catalogSize = ref<number | null>(null);
 watchEffect(() => {
   const query = catalog.listQuery.value;
-  if (
-    query !== null &&
-    query.q === '' &&
-    query.access === undefined &&
-    catalog.status.value === 'ready'
-  ) {
+  if (query?.q === '' && query.access === undefined && catalog.status.value === 'ready') {
     catalogSize.value = catalog.total.value;
   }
 });
