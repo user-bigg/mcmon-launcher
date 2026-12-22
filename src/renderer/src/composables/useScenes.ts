@@ -33,6 +33,7 @@ type FolderFiles = Record<string, string>;
 
 const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 10 * 60_000;
+const UNKNOWN_SCENE_PAUSE_MS = 10 * 60_000;
 
 function retryDelay(failures: number): number {
   return Math.min(RETRY_MS * 2 ** Math.max(failures - 1, 0), RETRY_MAX_MS);
@@ -147,11 +148,56 @@ export function createScenes(context: LauncherContext): ScenesStore {
     });
   }
 
-  async function load(): Promise<void> {
-    if (context.demo) {
+  const askedAt = new Map<string, number>();
+  let asking = false;
+  let askFailures = 0;
+
+  // The list is read once at the start, and a server may get a cover drawn after that: a scene
+  // the list does not know is a reason to ask the site past the day-long cache.
+  function askUnknown(key: string): void {
+    const now = context.now().getTime();
+    const asked = askedAt.get(key);
+    if (
+      scenes.value.length === 0 ||
+      (asked !== undefined && Math.abs(now - asked) < UNKNOWN_SCENE_PAUSE_MS)
+    ) {
       return;
     }
-    const result = await context.api.site.scenes();
+    askedAt.set(key, now);
+    if (!asking) {
+      asking = true;
+      queueMicrotask(() => {
+        void askSite();
+      });
+    }
+  }
+
+  async function askSite(): Promise<void> {
+    if (disposed || (await load(true))) {
+      asking = false;
+      askFailures = 0;
+      return;
+    }
+    askFailures += 1;
+    retry(retryDelay(askFailures), () => {
+      void askSite();
+    });
+  }
+
+  function find(key: string): Scene | undefined {
+    const known = scenes.value.find((scene) => scene.key === key);
+    if (known === undefined) {
+      askUnknown(key);
+    }
+    return known;
+  }
+
+  // Tells whether the site itself has answered: an old list is given out when it is silent.
+  async function load(revalidate = false): Promise<boolean> {
+    if (context.demo) {
+      return true;
+    }
+    const result = await context.api.site.scenes(revalidate);
     clearTimeout(lateTimer);
     if (result.ok) {
       scenes.value = result.value;
@@ -160,14 +206,13 @@ export function createScenes(context: LauncherContext): ScenesStore {
     }
     late.value = scenes.value.length === 0;
     status.value = result.ok ? 'ready' : 'error';
+    return result.ok && !result.stale;
   }
 
   return {
     status,
     base,
-    scene: (key) =>
-      scenes.value.find((scene) => scene.key === key) ??
-      (standIn.value ? BUILTIN_SCENE : undefined),
+    scene: (key) => find(key) ?? (standIn.value ? BUILTIN_SCENE : undefined),
     sceneFor: (place, at = context.now()) =>
       pickScene(scenes.value, place, at) ??
       (standIn.value ? { scene: BUILTIN_SCENE, time: 'day', holiday: false } : undefined),
@@ -184,7 +229,9 @@ export function createScenes(context: LauncherContext): ScenesStore {
     ready: (pick): boolean =>
       pick.scene.key === BUILTIN_SCENE_KEY ||
       files.value[folderOf(pick.scene.key, pick.time)] !== undefined,
-    load,
+    load: async (): Promise<void> => {
+      await load();
+    },
     dispose: (): void => {
       disposed = true;
       clearTimeout(lateTimer);

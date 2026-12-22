@@ -123,6 +123,8 @@ async function mapLimited<T, R>(
 }
 
 export class SiteClient {
+  private readonly parsedLists = new WeakMap<object, ParsedScene[]>();
+
   constructor(private readonly options: SiteClientOptions) {}
 
   async meta(revalidate = false): Promise<SiteResult<SiteMeta>> {
@@ -192,16 +194,34 @@ export class SiteClient {
     };
   }
 
-  async scenes(): Promise<SiteResult<Scene[]>> {
-    const fetched = await this.parsedScenes();
+  async scenes(revalidate = false): Promise<SiteResult<Scene[]>> {
+    const fetched = await this.parsedScenes(revalidate);
     return result(mapResult(fetched, (scenes) => scenes.map((item) => item.scene)));
   }
 
-  parsedScenes(): Promise<Fetched<ParsedScene[]>> {
+  parsedScenes(revalidate = false): Promise<Fetched<ParsedScene[]>> {
     return this.options.http.get('/scenes', undefined, {
-      parse: (body) => parseScenes(body, this.options.log),
+      parse: (body) => this.scenesIn(body),
       fallbackTtlMs: SCENES_TTL_MS,
+      ...(revalidate ? { revalidate } : {}),
     });
+  }
+
+  // Every layer of a cover looks its address up in the list, and the list is a megabyte or two:
+  // the cached body is the same object each time, so it is read through once.
+  private scenesIn(body: unknown): ParsedScene[] | null {
+    if (typeof body !== 'object' || body === null) {
+      return null;
+    }
+    const known = this.parsedLists.get(body);
+    if (known !== undefined) {
+      return known;
+    }
+    const parsed = parseScenes(body, this.options.log);
+    if (parsed !== null) {
+      this.parsedLists.set(body, parsed);
+    }
+    return parsed;
   }
 
   async skinMod(): Promise<SiteResult<SkinModTable>> {

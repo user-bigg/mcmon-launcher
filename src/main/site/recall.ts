@@ -38,6 +38,7 @@ interface Entry {
 interface Flight {
   answer: Promise<Outcome>;
   personal: boolean;
+  forced: boolean;
 }
 
 interface Pause {
@@ -212,11 +213,13 @@ export class Recall {
   }
 
   private refresh<R extends Outcome>(ask: Ask<R>): Promise<R> {
+    const forced = ask.force === true;
     const flying = this.flights.get(ask.key);
-    if (flying !== undefined) {
+    // An ordinary read on its way may be answered from the cache a forced one must go past.
+    if (flying !== undefined && (flying.forced || !forced)) {
       return flying.answer as Promise<R>;
     }
-    const pause = ask.force === true ? null : this.paused(ask.key);
+    const pause = forced ? null : this.paused(ask.key);
     if (pause !== null) {
       return Promise.resolve(pause.failure as R);
     }
@@ -229,7 +232,7 @@ export class Recall {
       }
       return result;
     });
-    this.flights.set(ask.key, { answer, personal });
+    this.flights.set(ask.key, { answer, personal, forced });
     void answer.catch(() => {
       if (registered()) {
         this.flights.delete(ask.key);

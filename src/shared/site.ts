@@ -136,7 +136,7 @@ export interface SiteService {
   servers: (query: ServerQuery) => Promise<SiteResult<ServerList>>;
   server: (id: number) => Promise<SiteResult<ServerCard>>;
   live: (ids: number[]) => Promise<SiteResult<ServerLive[]>>;
-  scenes: () => Promise<SiteResult<Scene[]>>;
+  scenes: (revalidate?: boolean) => Promise<SiteResult<Scene[]>>;
   ensureScene: (scene: string, time: SceneTime) => Promise<SiteResult<SceneFiles>>;
   skinMod: () => Promise<SiteResult<SkinModTable>>;
   lookPresets: () => Promise<SiteResult<LookPresets>>;

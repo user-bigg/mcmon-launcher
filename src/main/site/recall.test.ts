@@ -190,6 +190,24 @@ describe('Recall', () => {
     expect(await recall.read(ask(fetch, { force: true }))).toEqual(ok(2));
   });
 
+  it('a forced read does not join an ordinary one on its way, and its answer stays', async () => {
+    const { recall } = setup();
+    const slow = held();
+    const site = held();
+    const ordinary = recall.read(ask(slow.fetch));
+    await flush();
+    const forced = recall.read(ask(site.fetch, { force: true }));
+    const second = recall.read(ask(site.fetch, { force: true }));
+    await flush();
+    site.release(ok('new'));
+    expect(await forced).toEqual(ok('new'));
+    expect(await second).toEqual(ok('new'));
+    slow.release(ok('old'));
+    expect(await ordinary).toEqual(ok('old'));
+    expect(recall.peek('k')).toEqual(ok('new'));
+    expect(site.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('a read that left before a write does not bring the old value back', async () => {
     const { recall, changes, tick } = setup();
     const slow = held();

@@ -314,6 +314,69 @@ describe('scenes from the site', () => {
     expect(seen).toEqual([undefined, 'taiga', 'taiga', undefined]);
   });
 
+  it('an unknown scene is asked for past the cache, at most once in ten minutes', async () => {
+    const summer = { ...taiga, key: 'summer' };
+    let known = [taiga];
+    let now = new Date(AT).getTime();
+    const scenesCall = vi.fn<SiteService['scenes']>(() => ok(known));
+    const stub = stubLauncher();
+    Object.assign(stub.api.site, { scenes: scenesCall });
+    const scenes = createScenes(contextOf(stub, () => new Date(now)));
+    expect(scenes.scene('summer')).toBeUndefined();
+    await scenes.load();
+    expect(scenes.scene('taiga')?.key).toBe('taiga');
+    await flushPromises();
+    expect(scenesCall.mock.calls).toEqual([[false]]);
+    expect(scenes.scene('summer')).toBeUndefined();
+    expect(scenes.scene('summer')).toBeUndefined();
+    await flushPromises();
+    expect(scenesCall.mock.calls).toEqual([[false], [true]]);
+    known = [taiga, summer];
+    now += 9 * 60_000;
+    expect(scenes.scene('summer')).toBeUndefined();
+    await flushPromises();
+    expect(scenesCall).toHaveBeenCalledTimes(2);
+    now += 60_000;
+    expect(scenes.scene('summer')).toBeUndefined();
+    await flushPromises();
+    expect(scenes.scene('summer')).toBe(summer);
+    expect(scenesCall).toHaveBeenCalledTimes(3);
+  });
+
+  it('an unknown scene asked for without network is asked for again once it is back', async () => {
+    vi.useFakeTimers();
+    const summer = { ...taiga, key: 'summer' };
+    let online = true;
+    let known = [taiga];
+    const scenesCall = vi.fn<SiteService['scenes']>(() => ok(online ? known : [taiga], !online));
+    const scenes = createScenes(context({ scenes: scenesCall }));
+    await scenes.load();
+    online = false;
+    known = [taiga, summer];
+    expect(scenes.scene('summer')).toBeUndefined();
+    await flushPromises();
+    expect(scenes.scene('winter')).toBeUndefined();
+    await flushPromises();
+    expect(scenesCall).toHaveBeenCalledTimes(2);
+    online = true;
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(scenes.scene('summer')).toBe(summer);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(scenesCall).toHaveBeenCalledTimes(3);
+  });
+
+  it('one scene the site does not have leaves the others their own turn', async () => {
+    const scenesCall = vi.fn<SiteService['scenes']>(() => ok([taiga]));
+    const scenes = createScenes(context({ scenes: scenesCall }));
+    await scenes.load();
+    for (const key of ['gone', 'gone', 'fresh']) {
+      scenes.scene(key);
+      await flushPromises();
+    }
+    expect(scenesCall.mock.calls).toEqual([[false], [true], [true]]);
+  });
+
   it('dispose clears pending retries', async () => {
     vi.useFakeTimers();
     const scenesCall = vi.fn(() =>

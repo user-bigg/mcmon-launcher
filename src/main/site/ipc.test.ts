@@ -240,6 +240,15 @@ describe('site IPC', () => {
     expect(site.ping).toHaveBeenCalledWith('play.example.ru');
   });
 
+  it('/scenes bypassing the cache — only when true', async () => {
+    const site = service();
+    const handlers = siteHandlers(site);
+    await handlers.scenes();
+    await handlers.scenes('yes');
+    await handlers.scenes(true);
+    expect(vi.mocked(site.scenes).mock.calls).toEqual([[false], [false], [true]]);
+  });
+
   it('/meta bypassing the cache — only when true', async () => {
     const site = service();
     const handlers = siteHandlers(site);

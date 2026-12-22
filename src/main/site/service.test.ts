@@ -6,6 +6,7 @@ import { MemoryCache } from './cache';
 import { SiteClient } from './client';
 import { SiteHttp, type Headers } from './http';
 import { createSiteService, PingTargets, type SiteParts } from './service';
+import scenesFixture from './fixtures/scenes.json';
 
 const NOW = Date.parse('2026-10-12T09:00:00.000Z');
 const BASE = 'https://mc-mon.ru/api/launcher/v1';
@@ -48,6 +49,7 @@ type Route = (path: string, init: RequestInit) => Response;
 type Account = SiteParts['account'];
 
 interface Built {
+  client: SiteClient;
   service: SiteService;
   fetch: Mock<(url: string, init: RequestInit) => Promise<Response>>;
   account: { [K in keyof Account]: Mock<Account[K]> };
@@ -127,8 +129,9 @@ function build(route: Route = siteRoute, cache = new MemoryCache()): Built {
     }),
   } as unknown as Built['account'];
   const changes: SiteChange[] = [];
+  const client = new SiteClient({ ...options, http });
   const service = createSiteService({
-    client: new SiteClient({ ...options, http }),
+    client,
     kept: new SiteClient({ ...options, http: http.kept() }),
     telemetry: { push: vi.fn() },
     account,
@@ -138,6 +141,7 @@ function build(route: Route = siteRoute, cache = new MemoryCache()): Built {
     changes.push(change);
   });
   return {
+    client,
     service,
     fetch,
     account,
@@ -203,6 +207,44 @@ describe('site service: a window reload', () => {
     await Promise.all(Array.from({ length: 20 }, () => windowStart(service)));
     expect(asked().toSorted()).toEqual([...new Set(asked())].toSorted());
     expect(account.favorites).toHaveBeenCalledTimes(1);
+  });
+
+  it('the scene list is read through once, until the site sends another', async () => {
+    let known = scenesFixture.slice(0, 1);
+    const { client, tick } = build((path) =>
+      path === '/scenes' ? json(known, 200, { 'Cache-Control': 'max-age=60' }) : siteRoute(path),
+    );
+    const read = async (): Promise<unknown> => {
+      const result = await client.parsedScenes();
+      return result.ok ? result.value : null;
+    };
+    const first = await read();
+    expect(first).toHaveLength(1);
+    expect(await read()).toBe(first);
+    known = scenesFixture.slice(0, 2);
+    tick(61_000);
+    expect(await read()).toHaveLength(2);
+  });
+
+  it('a scene list saved for a day is asked for again only on demand', async () => {
+    let known = scenesFixture.slice(0, 1);
+    const { service, asked, tick } = build((path) =>
+      path === '/scenes' ? json(known, 200, { 'Cache-Control': 'max-age=86400' }) : siteRoute(path),
+    );
+    const count = async (revalidate?: boolean): Promise<number> => {
+      const result = await service.scenes(revalidate);
+      return result.ok ? result.value.length : -1;
+    };
+    expect(await count()).toBe(1);
+    known = scenesFixture.slice(0, 2);
+    tick(3_600_000);
+    expect(await count()).toBe(1);
+    await flush();
+    expect(await count()).toBe(1);
+    expect(asked()).toEqual(['/scenes']);
+    expect(await count(true)).toBe(2);
+    expect(await count()).toBe(2);
+    expect(asked()).toEqual(['/scenes', '/scenes']);
   });
 
   it('past the term shows the old list at once, asks once and announces the change', async () => {

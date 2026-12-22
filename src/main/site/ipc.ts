@@ -54,7 +54,7 @@ export function siteHandlers(service: SiteService): InvokeHandlers<SiteService> 
     servers: (query) => when(checkServerQuery(query), (value) => service.servers(value)),
     server: (id) => when(checkServerId(id), (value) => service.server(value)),
     live: (ids) => when(checkLiveIds(ids), (value) => service.live(value)),
-    scenes: () => service.scenes(),
+    scenes: (revalidate) => service.scenes(revalidate === true),
     skinMod: () => service.skinMod(),
     lookPresets: () => service.lookPresets(),
     standardSkin: () => service.standardSkin(),

@@ -265,11 +265,12 @@ export function createSiteService(parts: SiteParts): SiteService {
         change: { topic: 'live', ids },
         fetch: () => client.live(ids),
       }),
-    scenes: () =>
+    scenes: (revalidate) =>
       open({
         key: 'scenes',
         change: { topic: 'scenes' },
-        fetch: () => client.scenes(),
+        force: revalidate === true,
+        fetch: () => client.scenes(revalidate === true),
         kept: () => kept.scenes(),
       }),
     skinMod: () =>
