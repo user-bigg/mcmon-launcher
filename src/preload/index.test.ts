@@ -85,6 +85,7 @@ describe('preload', () => {
         'ping',
         'readAlerts',
         'report',
+        'scene',
         'scenes',
         'server',
         'servers',

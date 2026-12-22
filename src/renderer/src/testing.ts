@@ -318,6 +318,7 @@ export function stubLauncher(): Stub {
       server: vi.fn(() => offline()),
       live: vi.fn(() => offline()),
       scenes: vi.fn(() => offline()),
+      scene: vi.fn(() => offline()),
       ensureScene: vi.fn(() => offline()),
       skinMod: vi.fn(() => offline()),
       lookPresets: vi.fn(() => offline()),

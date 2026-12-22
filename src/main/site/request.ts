@@ -120,6 +120,12 @@ export function checkLiveIds(value: unknown): Checked<number[]> {
   return { ok: true, value: [...new Set(value)] };
 }
 
+export function checkSceneKey(key: unknown): Checked<string> {
+  return typeof key === 'string' && SCENE_KEY_PATTERN.test(key)
+    ? { ok: true, value: key }
+    : invalid('scene');
+}
+
 export function checkScene(
   scene: unknown,
   time: unknown,

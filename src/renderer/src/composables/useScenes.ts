@@ -34,6 +34,8 @@ type FolderFiles = Record<string, string>;
 const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 10 * 60_000;
 const UNKNOWN_SCENE_PAUSE_MS = 10 * 60_000;
+// Asking again changes nothing about these answers, unlike a dead network.
+const REFUSALS: readonly string[] = ['not-found', 'invalid-response', 'invalid-request'];
 
 function retryDelay(failures: number): number {
   return Math.min(RETRY_MS * 2 ** Math.max(failures - 1, 0), RETRY_MAX_MS);
@@ -61,6 +63,7 @@ function folderOf(scene: string, time: SceneTime): string {
 
 export function createScenes(context: LauncherContext): ScenesStore {
   const scenes = shallowRef<Scene[]>(context.demo ? demoScenes : []);
+  const byKey = shallowRef<ReadonlyMap<string, Scene>>(new Map());
   const status = ref<LoadStatus>(context.demo ? 'ready' : 'loading');
   const files = ref<Record<string, FolderFiles>>({});
   const requested = new Set<string>();
@@ -149,43 +152,59 @@ export function createScenes(context: LauncherContext): ScenesStore {
   }
 
   const askedAt = new Map<string, number>();
-  let asking = false;
-  let askFailures = 0;
+  const asking = new Set<string>();
+  let listing: Promise<boolean> | null = null;
 
-  // The list is read once at the start, and a server may get a cover drawn after that: a scene
-  // the list does not know is a reason to ask the site past the day-long cache.
+  // A cover drawn for one server need not be in the common list, and the list itself is read
+  // once at the start: a scene it does not know is asked for by its key.
   function askUnknown(key: string): void {
     const now = context.now().getTime();
     const asked = askedAt.get(key);
     if (
+      context.demo ||
       scenes.value.length === 0 ||
+      asking.has(key) ||
       (asked !== undefined && Math.abs(now - asked) < UNKNOWN_SCENE_PAUSE_MS)
     ) {
       return;
     }
     askedAt.set(key, now);
-    if (!asking) {
-      asking = true;
-      queueMicrotask(() => {
-        void askSite();
-      });
-    }
-  }
-
-  async function askSite(): Promise<void> {
-    if (disposed || (await load(true))) {
-      asking = false;
-      askFailures = 0;
-      return;
-    }
-    askFailures += 1;
-    retry(retryDelay(askFailures), () => {
-      void askSite();
+    asking.add(key);
+    queueMicrotask(() => {
+      void askSite(key, 0);
     });
   }
 
+  async function askSite(key: string, failures: number): Promise<void> {
+    if (disposed || (await answered(key))) {
+      asking.delete(key);
+      return;
+    }
+    retry(retryDelay(failures + 1), () => {
+      void askSite(key, failures + 1);
+    });
+  }
+
+  // A site that cannot give one scene by its key answers "not found" to all of them, so the
+  // common list is asked past its day-long cache before the scene is given up.
+  async function answered(key: string): Promise<boolean> {
+    const result = await context.api.site.scene(key);
+    if (result.ok) {
+      byKey.value = new Map([...byKey.value, [key, result.value]]);
+      return true;
+    }
+    return REFUSALS.includes(result.error.code) && (await readListAgain());
+  }
+
+  function readListAgain(): Promise<boolean> {
+    listing ??= load(true).finally(() => {
+      listing = null;
+    });
+    return listing;
+  }
+
   function find(key: string): Scene | undefined {
-    const known = scenes.value.find((scene) => scene.key === key);
+    const known = scenes.value.find((scene) => scene.key === key) ?? byKey.value.get(key);
     if (known === undefined) {
       askUnknown(key);
     }

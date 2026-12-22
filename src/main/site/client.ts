@@ -207,6 +207,21 @@ export class SiteClient {
     });
   }
 
+  async scene(key: string): Promise<SiteResult<Scene>> {
+    return result(mapResult(await this.parsedScene(key), (item) => item.scene));
+  }
+
+  // A cover drawn for one server is asked for by its key: the common list does not have to
+  // carry every season of every server. A site without this route answers 404.
+  parsedScene(key: string): Promise<Fetched<ParsedScene>> {
+    return this.options.http.get(`/scenes/${key}`, undefined, {
+      parse: (body) =>
+        parseScenes([body], this.options.log)?.find((item) => item.scene.key === key) ?? null,
+      fallbackTtlMs: SCENES_TTL_MS,
+      lane: 'cards',
+    });
+  }
+
   // Every layer of a cover looks its address up in the list, and the list is a megabyte or two:
   // the cached body is the same object each time, so it is read through once.
   private scenesIn(body: unknown): ParsedScene[] | null {

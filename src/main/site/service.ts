@@ -288,6 +288,7 @@ export function createSiteService(parts: SiteParts): SiteService {
         kept: () => kept.lookPresets(),
       }),
     standardSkin: () => parts.standardSkin(),
+    scene: (key) => client.scene(key),
     ensureScene: async (scene, time): Promise<SiteResult<SceneFiles>> => {
       const files = await assets.ensureScene(scene, time);
       return files.ok

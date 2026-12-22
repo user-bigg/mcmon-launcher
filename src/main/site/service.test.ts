@@ -209,6 +209,25 @@ describe('site service: a window reload', () => {
     expect(account.favorites).toHaveBeenCalledTimes(1);
   });
 
+  it('one scene comes by its key and is kept for its term; another key in the answer is refused', async () => {
+    const [scene] = scenesFixture;
+    const { service, asked, tick } = build((path) =>
+      path.startsWith('/scenes/') && !path.endsWith('gone')
+        ? json(scene, 200, { 'Cache-Control': 'public, max-age=86400' })
+        : json({ error: { code: 'scene_not_found' } }, 404),
+    );
+    const key = scene?.key ?? '';
+    expect(await service.scene(key)).toMatchObject({ ok: true, value: { key } });
+    tick(3_600_000);
+    expect(await service.scene(key)).toMatchObject({ ok: true, value: { key } });
+    expect(asked()).toEqual([`/scenes/${key}`]);
+    expect(await service.scene('gone')).toMatchObject({ ok: false, error: { code: 'not-found' } });
+    expect(await service.scene('other')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-response' },
+    });
+  });
+
   it('the scene list is read through once, until the site sends another', async () => {
     let known = scenesFixture.slice(0, 1);
     const { client, tick } = build((path) =>

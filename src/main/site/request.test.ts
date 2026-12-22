@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAddress, checkLiveIds, checkScene, checkServerQuery } from './request';
+import { checkAddress, checkLiveIds, checkScene, checkSceneKey, checkServerQuery } from './request';
 
 describe('parameters from the renderer', () => {
   it('catalog request', () => {
@@ -36,6 +36,9 @@ describe('parameters from the renderer', () => {
       ok: true,
       value: { scene: 'taiga', time: 'day' },
     });
+    expect(checkSceneKey('urituwinter')).toEqual({ ok: true, value: 'urituwinter' });
+    expect(checkSceneKey('../meta')).toMatchObject({ ok: false });
+    expect(checkSceneKey(7)).toMatchObject({ ok: false });
     expect(checkScene('../taiga', 'day')).toMatchObject({ ok: false });
     expect(checkScene('taiga', 'auto')).toMatchObject({ ok: false });
   });

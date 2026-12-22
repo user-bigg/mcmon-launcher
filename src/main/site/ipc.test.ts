@@ -18,6 +18,7 @@ function service(): SiteService {
     server: empty,
     live: empty,
     scenes: empty,
+    scene: empty,
     ensureScene: empty,
     skinMod: empty,
     lookPresets: empty,

@@ -34,10 +34,16 @@ describe('hosts for images', () => {
 describe('layer cache', () => {
   let root: string;
   let manifest: ParsedScene[];
+  let single: ParsedScene[];
+  let now: number;
+  let lookups: string[];
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'mcmon-assets-'));
     manifest = parseScenes(scenes, vi.fn()) ?? [];
+    single = [];
+    now = 1_000_000;
+    lookups = [];
   });
 
   afterEach(async () => {
@@ -56,11 +62,36 @@ describe('layer cache', () => {
       appOrigin: 'app://launcher',
       download: fn,
       scenes: (): Promise<ParsedScene[]> => Promise.resolve(manifest),
+      scene: (key): Promise<ParsedScene | null> => {
+        lookups.push(key);
+        return Promise.resolve(single.find((item) => item.scene.key === key) ?? null);
+      },
       allowedHosts: (): Promise<Set<string>> => Promise.resolve(new Set(hosts)),
+      now: (): number => now,
       log: vi.fn(),
     });
     return { assets: created, download: fn };
   }
+
+  it('layers of a scene that is not in the list come by its key', async () => {
+    const [scene] = manifest;
+    single = manifest.slice(0, 1);
+    manifest = [];
+    const key = scene?.scene.key ?? '';
+    const { assets: cache } = assets(() => Promise.resolve({ ok: true, bytes: PNG }));
+    const result = await cache.ensureScene(key, 'day');
+    const names = scene?.scene.layers.day.map((item) => item.name) ?? [];
+    expect(result.ok && Object.keys(result.value.layers)).toEqual(names);
+    const [layer = ''] = names;
+    expect(await cache.resolve({ kind: 'layer', scene: key, time: 'day', layer })).not.toBeNull();
+    expect(lookups).toEqual([key]);
+    expect(await cache.ensureScene('gone', 'day')).toMatchObject({ error: { code: 'not-found' } });
+    await cache.ensureScene('gone', 'day');
+    expect(lookups).toEqual([key, 'gone']);
+    now += 6_000;
+    await cache.ensureScene('gone', 'day');
+    expect(lookups).toEqual([key, 'gone', 'gone']);
+  });
 
   it('downloads scene layers into landscapes/<scene>-<time>/<layer>.png and returns app:// addresses', async () => {
     const { assets: site, download } = assets(() => Promise.resolve({ ok: true, bytes: PNG }));

@@ -205,7 +205,12 @@ export function startSite(
       const scenes = await client.parsedScenes();
       return scenes.ok ? scenes.value : null;
     },
+    scene: async (key): Promise<ParsedScene | null> => {
+      const scene = await client.parsedScene(key);
+      return scene.ok ? scene.value : null;
+    },
     allowedHosts: siteHosts,
+    now: (): number => performance.now(),
     log,
   });
   let ceiling: string | null = null;

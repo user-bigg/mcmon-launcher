@@ -18,6 +18,9 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const SOURCES_FILE = 'sources.json';
 const THUMBS_FOLDER = 'thumbs';
 const MAX_PARALLEL = 6;
+const FOUND_KEPT_MS = 30_000;
+// Short, so that a retry after the network is back asks again.
+const MISSING_KEPT_MS = 5_000;
 
 export type CacheRequest =
   | { kind: 'layer'; scene: string; time: SceneTime; layer: string }
@@ -29,8 +32,15 @@ export interface AssetDeps {
   appOrigin: string;
   download: (url: string, maxBytes: number) => Promise<Downloaded>;
   scenes: () => Promise<ParsedScene[] | null>;
+  scene: (key: string) => Promise<ParsedScene | null>;
   allowedHosts: () => Promise<ReadonlySet<string>>;
+  now: () => number;
   log: (message: string) => void;
+}
+
+interface FoundScene {
+  hasList: boolean;
+  parsed: ParsedScene | null;
 }
 
 export function isPng(bytes: Uint8Array): boolean {
@@ -112,6 +122,7 @@ async function readSources(folder: string): Promise<Record<string, string>> {
 export class SiteAssets {
   private readonly icons = new Map<string, string>();
   private readonly inflight = new Map<string, Promise<boolean>>();
+  private readonly found = new Map<string, { answer: Promise<FoundScene>; until: number }>();
   private readonly limiter = new Limiter(MAX_PARALLEL);
   private readonly sourceWrites = new Map<string, Promise<void>>();
 
@@ -146,10 +157,9 @@ export class SiteAssets {
     key: string,
     time: SceneTime,
   ): Promise<{ ok: true; value: SceneFiles } | { ok: false; error: SiteError }> {
-    const scenes = await this.deps.scenes();
-    const parsed = scenes?.find((item) => item.scene.key === key);
-    if (parsed === undefined) {
-      return { ok: false, error: { code: scenes === null ? 'offline' : 'not-found' } };
+    const { hasList, parsed } = await this.find(key);
+    if (parsed === null) {
+      return { ok: false, error: { code: hasList ? 'not-found' : 'offline' } };
     }
     const names = Object.keys(parsed.sources.layers[time]);
     const [layers, thumb] = await Promise.all([
@@ -166,6 +176,33 @@ export class SiteAssets {
         thumb: thumb === null ? null : this.thumbUrl(key, time),
       },
     };
+  }
+
+  // One cover is looked up for the scene, for each of its layers and again when the window loads
+  // them; without network each time would wait for the same retries.
+  private find(key: string): Promise<FoundScene> {
+    const known = this.found.get(key);
+    if (known !== undefined && this.deps.now() < known.until) {
+      return known.answer;
+    }
+    const answer = this.lookUp(key);
+    const entry = { answer, until: Number.POSITIVE_INFINITY };
+    this.found.set(key, entry);
+    void answer.then(
+      ({ parsed }) => {
+        entry.until = this.deps.now() + (parsed === null ? MISSING_KEPT_MS : FOUND_KEPT_MS);
+      },
+      () => {
+        this.found.delete(key);
+      },
+    );
+    return answer;
+  }
+
+  private async lookUp(key: string): Promise<FoundScene> {
+    const scenes = await this.deps.scenes();
+    const listed = scenes?.find((item) => item.scene.key === key);
+    return { hasList: scenes !== null, parsed: listed ?? (await this.deps.scene(key)) };
   }
 
   async resolve(request: CacheRequest): Promise<string | null> {
@@ -210,9 +247,8 @@ export class SiteAssets {
     if (!SCENE_TIMES.includes(request.time)) {
       return null;
     }
-    const scenes = await this.deps.scenes();
-    const parsed = scenes?.find((item) => item.scene.key === request.scene);
-    if (parsed === undefined) {
+    const { parsed } = await this.find(request.scene);
+    if (parsed === null) {
       return null;
     }
     return request.kind === 'layer'

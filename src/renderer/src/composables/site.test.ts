@@ -314,13 +314,50 @@ describe('scenes from the site', () => {
     expect(seen).toEqual([undefined, 'taiga', 'taiga', undefined]);
   });
 
+  const noScene = (): Promise<SiteResult<Scene>> =>
+    Promise.resolve({ ok: false, error: { code: 'not-found' } });
+
+  it('a scene that is not in the list is taken by its key, without reading the list again', async () => {
+    const autumn = { ...taiga, key: 'autumn' };
+    const scenesCall = vi.fn<SiteService['scenes']>(() => ok([taiga]));
+    const sceneCall = vi.fn<SiteService['scene']>(() => ok(autumn));
+    const scenes = createScenes(context({ scenes: scenesCall, scene: sceneCall }));
+    await scenes.load();
+    expect(scenes.scene('autumn')).toBeUndefined();
+    await flushPromises();
+    expect(scenes.scene('autumn')).toBe(autumn);
+    await scenes.load();
+    expect(scenes.scene('autumn')).toBe(autumn);
+    expect(sceneCall.mock.calls).toEqual([['autumn']]);
+    expect(scenesCall.mock.calls).toEqual([[false], [false]]);
+  });
+
+  it('a scene asked for by its key without network comes once it is back', async () => {
+    const autumn = { ...taiga, key: 'autumn' };
+    let online = false;
+    const sceneCall = vi.fn<SiteService['scene']>(() =>
+      online ? ok(autumn) : Promise.resolve({ ok: false, error: { code: 'offline' } }),
+    );
+    const scenesCall = vi.fn<SiteService['scenes']>(() => ok([taiga]));
+    const scenes = createScenes(context({ scenes: scenesCall, scene: sceneCall }));
+    await scenes.load();
+    scenes.scene('autumn');
+    await flushPromises();
+    online = true;
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(scenes.scene('autumn')).toBe(autumn);
+    expect(sceneCall).toHaveBeenCalledTimes(2);
+    expect(scenesCall).toHaveBeenCalledTimes(1);
+  });
+
   it('an unknown scene is asked for past the cache, at most once in ten minutes', async () => {
     const summer = { ...taiga, key: 'summer' };
     let known = [taiga];
     let now = new Date(AT).getTime();
     const scenesCall = vi.fn<SiteService['scenes']>(() => ok(known));
     const stub = stubLauncher();
-    Object.assign(stub.api.site, { scenes: scenesCall });
+    Object.assign(stub.api.site, { scenes: scenesCall, scene: noScene });
     const scenes = createScenes(contextOf(stub, () => new Date(now)));
     expect(scenes.scene('summer')).toBeUndefined();
     await scenes.load();
@@ -349,7 +386,7 @@ describe('scenes from the site', () => {
     let online = true;
     let known = [taiga];
     const scenesCall = vi.fn<SiteService['scenes']>(() => ok(online ? known : [taiga], !online));
-    const scenes = createScenes(context({ scenes: scenesCall }));
+    const scenes = createScenes(context({ scenes: scenesCall, scene: noScene }));
     await scenes.load();
     online = false;
     known = [taiga, summer];
@@ -357,18 +394,40 @@ describe('scenes from the site', () => {
     await flushPromises();
     expect(scenes.scene('winter')).toBeUndefined();
     await flushPromises();
-    expect(scenesCall).toHaveBeenCalledTimes(2);
+    expect(scenesCall).toHaveBeenCalledTimes(3);
     online = true;
     window.dispatchEvent(new Event('online'));
     await flushPromises();
     expect(scenes.scene('summer')).toBe(summer);
     await vi.advanceTimersByTimeAsync(20 * 60_000);
-    expect(scenesCall).toHaveBeenCalledTimes(3);
+    expect(scenesCall).toHaveBeenCalledTimes(4);
+  });
+
+  it('a scene the site fails to give does not hold back another one', async () => {
+    vi.useFakeTimers();
+    const autumn = { ...taiga, key: 'autumn' };
+    const sceneCall = vi.fn<SiteService['scene']>((key) =>
+      key === 'autumn'
+        ? ok(autumn)
+        : Promise.resolve({ ok: false, error: { code: 'server-error', status: 500 } }),
+    );
+    const scenes = createScenes(context({ scenes: () => ok([taiga]), scene: sceneCall }));
+    await scenes.load();
+    scenes.scene('broken');
+    await flushPromises();
+    scenes.scene('autumn');
+    await flushPromises();
+    expect(scenes.scene('autumn')).toBe(autumn);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sceneCall.mock.calls).toEqual([['broken'], ['autumn'], ['broken']]);
+    scenes.dispose();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(sceneCall).toHaveBeenCalledTimes(3);
   });
 
   it('one scene the site does not have leaves the others their own turn', async () => {
     const scenesCall = vi.fn<SiteService['scenes']>(() => ok([taiga]));
-    const scenes = createScenes(context({ scenes: scenesCall }));
+    const scenes = createScenes(context({ scenes: scenesCall, scene: noScene }));
     await scenes.load();
     for (const key of ['gone', 'gone', 'fresh']) {
       scenes.scene(key);

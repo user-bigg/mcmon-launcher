@@ -119,6 +119,7 @@ export const IpcChannels = {
       server: 'site:server',
       live: 'site:live',
       scenes: 'site:scenes',
+      scene: 'site:scene',
       ensureScene: 'site:ensure-scene',
       skinMod: 'site:skin-mod',
       lookPresets: 'site:look-presets',

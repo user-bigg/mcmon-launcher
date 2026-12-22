@@ -68,7 +68,9 @@ describe('images from the site: only own hosts', () => {
         appOrigin: 'app://launcher',
         download,
         scenes: (): Promise<ParsedScene[] | null> => Promise.resolve([]),
+        scene: (): Promise<ParsedScene | null> => Promise.resolve(null),
         allowedHosts: (): Promise<ReadonlySet<string>> => Promise.resolve(HOSTS),
+        now: Date.now,
         log: vi.fn(),
       });
       const remote = 'https://169.254.169.254/latest/meta-data/icon.png';
