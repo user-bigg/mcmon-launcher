@@ -168,6 +168,144 @@ describe('layer animations', () => {
   });
 });
 
+describe('a layer on a track', () => {
+  interface FakeAnimation {
+    layer: string | undefined;
+    keyframes: Keyframe[];
+    timing: KeyframeAnimationOptions;
+    state: string;
+  }
+
+  let animations: FakeAnimation[] = [];
+
+  function beast(shown?: [number, number][]): LayerAnimation {
+    return anim({
+      type: 'track',
+      dur: 4,
+      delay: 0.5,
+      still: 0,
+      track: {
+        path: [
+          [0, 0, 0, 2],
+          [0.5, 96, -44, 0],
+          [1, 0, 0, 0],
+        ],
+        ...(shown === undefined ? {} : { shown }),
+      },
+    });
+  }
+
+  const tracked = pulseScene([
+    {
+      name: 'stand',
+      depth: 1,
+      anim: beast([
+        [0, 1],
+        [0.5, 0],
+        [1, 1],
+      ]),
+    },
+    { name: 'bird', depth: 1, anim: beast() },
+    { name: 'ground', depth: 1 },
+  ]);
+
+  const states = (): string[] => animations.map((item) => item.state);
+
+  beforeEach(() => {
+    animations = [];
+    HTMLElement.prototype.animate = function (this: HTMLElement, keyframes, timing): Animation {
+      const item: FakeAnimation = {
+        layer: this.parentElement?.dataset.layer,
+        keyframes: keyframes as Keyframe[],
+        timing: timing as KeyframeAnimationOptions,
+        state: 'running',
+      };
+      animations.push(item);
+      return {
+        play: () => (item.state = 'running'),
+        pause: () => (item.state = 'paused'),
+        cancel: () => (item.state = 'cancelled'),
+      } as unknown as Animation;
+    };
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+  });
+
+  it('moves and switches by two animations: steps never fade a pose', async () => {
+    const view = await mountScene({ scene: tracked });
+    expect(animations.map((item) => item.layer)).toEqual(['stand', 'stand', 'bird']);
+    expect(animations[0]?.keyframes).toEqual([
+      { offset: 0, transform: 'translate(0%, 0%)', easing: 'steps(2)' },
+      { offset: 0.5, transform: 'translate(25%, -25%)', easing: 'step-end' },
+      { offset: 1, transform: 'translate(0%, 0%)', easing: 'step-end' },
+    ]);
+    expect(animations[1]?.keyframes).toEqual([
+      { offset: 0, opacity: 1, easing: 'step-end' },
+      { offset: 0.5, opacity: 0, easing: 'step-end' },
+      { offset: 1, opacity: 1, easing: 'step-end' },
+    ]);
+    expect(animations[0]?.timing).toEqual({ duration: 4000, delay: 500, iterations: Infinity });
+    expect(picture(view, 'stand').className).toBe('landscape-image');
+  });
+
+  it('without shown a layer is seen all the way, even with still 0', async () => {
+    const view = await mountScene({ scene: tracked });
+    expect(picture(view, 'bird').style.opacity).toBe('1');
+    await view.setProps({ still: true });
+    expect(picture(view, 'bird').style.opacity).toBe('0');
+    expect(states()).toEqual(['cancelled', 'cancelled', 'cancelled']);
+  });
+
+  it('pauses while the window is not in focus and goes on from the same place', async () => {
+    await mountScene({ scene: tracked });
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    expect(states()).toEqual(['paused', 'paused', 'paused']);
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(states()).toEqual(['running', 'running', 'running']);
+  });
+
+  it('starts paused in a window that is not in focus', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await mountScene({ scene: tracked });
+    expect(states()).toEqual(['paused', 'paused', 'paused']);
+  });
+
+  it('does not start over when the layers load', async () => {
+    const view = await mountScene({ scene: tracked });
+    for (const image of view.findAll('img')) {
+      await image.trigger('load');
+    }
+    expect(states()).toEqual(['running', 'running', 'running']);
+  });
+
+  it('a new scene drops the old track, and so does leaving the screen', async () => {
+    const view = await mountScene({ scene: tracked });
+    await view.setProps({
+      scene: {
+        ...tracked,
+        key: 'other',
+        layers: pulseScene([{ name: 'stand', depth: 1, anim: beast() }]).layers,
+      },
+    });
+    expect(states()).toEqual(['cancelled', 'cancelled', 'cancelled', 'running']);
+    view.unmount();
+    expect(states().at(-1)).toBe('cancelled');
+  });
+
+  it('a thumbnail and reduced motion show the still frame', async () => {
+    const view = await mountScene({ scene: tracked, still: true });
+    expect(picture(view, 'stand').style.opacity).toBe('0');
+    view.unmount();
+    reducedMotion(true);
+    await mountScene({ scene: tracked });
+    expect(animations.filter((item) => item.state !== 'cancelled')).toEqual([]);
+  });
+});
+
 describe('layer loading', () => {
   it('the scene reveals only once all layers have loaded', async () => {
     const view = await mountScene();

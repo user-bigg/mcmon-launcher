@@ -8,6 +8,7 @@ import type {
   SceneMood,
   ScenePurpose,
   SceneTime,
+  TrackAnimation,
 } from '@shared/scenes';
 import { moscowHour, moscowMonthDay, moscowTime } from './time';
 
@@ -30,11 +31,12 @@ export interface LayerRef {
 export type LayerSource = string | ((ref: LayerRef) => string);
 
 export type LayerTile = 'x' | 'y';
-export type MotionKeyframes = LayerAnimationType | 'drift-back';
+export type MotionKeyframes = Exclude<LayerAnimationType, 'track'> | 'drift-back';
 
 export interface LayerMotion {
   keyframes: MotionKeyframes | null;
   tile: LayerTile | null;
+  track: TrackAnimation | null;
   still: number;
   vars: Record<string, string>;
 }
@@ -71,10 +73,14 @@ export function animationSteps(anim: LayerAnimation): number {
 }
 
 function keyframesOf(anim: LayerAnimation): MotionKeyframes | null {
-  if (anim.type === 'still') {
+  if (anim.type === 'still' || anim.type === 'track') {
     return null;
   }
   return anim.type === 'drift' && anim.dir === -1 ? 'drift-back' : anim.type;
+}
+
+function hasTrack(anim: LayerAnimation): anim is TrackAnimation {
+  return anim.type === 'track' && anim.track !== undefined;
 }
 
 function seconds(value: number): string {
@@ -88,6 +94,7 @@ function motionOf(anim: LayerAnimation, timing?: string): LayerMotion {
   return {
     keyframes,
     tile,
+    track: hasTrack(anim) ? anim : null,
     still: anim.still,
     vars:
       keyframes === null

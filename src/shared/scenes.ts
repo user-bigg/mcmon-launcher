@@ -27,9 +27,18 @@ export const LAYER_ANIMATIONS = [
   'rise',
   'shed',
   'sway',
+  'track',
   'twinkle',
 ] as const;
 export type LayerAnimationType = (typeof LAYER_ANIMATIONS)[number];
+
+export type TrackPoint = readonly [share: number, column: number, row: number, steps: number];
+export type ShownPoint = readonly [share: number, opacity: number];
+
+export interface LayerTrack {
+  path: TrackPoint[];
+  shown?: ShownPoint[];
+}
 
 export interface LayerAnimation {
   type: LayerAnimationType | 'still';
@@ -39,6 +48,11 @@ export interface LayerAnimation {
   dir: 1 | -1;
   still: number;
   steps?: number;
+  track?: LayerTrack;
+}
+
+export interface TrackAnimation extends LayerAnimation {
+  track: LayerTrack;
 }
 
 export interface SceneLayer {

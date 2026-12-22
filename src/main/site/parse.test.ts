@@ -604,6 +604,203 @@ describe('scenes', () => {
     expect(rainAnim({ type: 'flash', dur: 0.2 })).toMatchObject({ type: 'flash', dur: 0.2 });
   });
 
+  const beastPath = [
+    [0, -16, 0, 0],
+    [0.4, -16, 0, 7],
+    [0.6, 5, 0, 0],
+    [0.62455, 7, -4, 0],
+    [1, -16, 0, 0],
+  ];
+  const beastShown = [
+    [0, 1],
+    [0.4, 0.5],
+    [1, 1],
+  ];
+
+  function trackAnim(track: unknown): unknown {
+    return rainAnim({ type: 'track', dur: 2, delay: 0, amp: 2, dir: 1, still: 0, steps: 0, track });
+  }
+
+  it('the track of a layer reaches the renderer, a rounded gap of 0.049 s included', () => {
+    const track = { path: beastPath, shown: beastShown };
+    expect(trackAnim(track)).toEqual({
+      type: 'track',
+      dur: 2,
+      delay: 0,
+      amp: 2,
+      dir: 1,
+      still: 0,
+      track,
+    });
+    expect(trackAnim({ path: beastPath })).toMatchObject({ track: { path: beastPath } });
+    expect(rainAnim({ type: 'pulse', dur: 3, track })).not.toHaveProperty('track');
+  });
+
+  it.each([
+    ['no track', undefined],
+    ['one point', { path: [[0, 0, 0, 0]] }],
+    ['too many points', { path: Array.from({ length: 129 }, (_, at) => [at / 128, 0, 0, 0]) }],
+    [
+      'does not start at 0',
+      {
+        path: [
+          [0.1, 0, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'does not end at 1',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [0.9, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'shares go back',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [0.6, 1, 0, 0],
+          [0.3, 2, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'points too close',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [0.02, 1, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'columns do not close',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [1, 5, 0, 0],
+        ],
+      },
+    ],
+    [
+      'rows do not close',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [1, 0, 5, 0],
+        ],
+      },
+    ],
+    [
+      'a fractional shift',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [0.5, 1.5, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'outside the frame',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [0.5, 0, 177, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'columns between pixels',
+      {
+        path: [
+          [0, 0, 0, 3],
+          [0.5, 4, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'rows between pixels',
+      {
+        path: [
+          [0, 0, 0, 3],
+          [0.5, 3, 4, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'steps after the last point',
+      {
+        path: [
+          [0, 0, 0, 0],
+          [1, 0, 0, 2],
+        ],
+      },
+    ],
+    [
+      'CSS in place of a number',
+      {
+        path: [
+          [0, 'url(x)', 0, 0],
+          [1, 'url(x)', 0, 0],
+        ],
+      },
+    ],
+    [
+      'an extra number in a point',
+      {
+        path: [
+          [0, 0, 0, 0, 0],
+          [1, 0, 0, 0, 0],
+        ],
+      },
+    ],
+    [
+      'opacity above 1',
+      {
+        path: beastPath,
+        shown: [
+          [0, 2],
+          [1, 2],
+        ],
+      },
+    ],
+    [
+      'opacity does not close',
+      {
+        path: beastPath,
+        shown: [
+          [0, 1],
+          [1, 0],
+        ],
+      },
+    ],
+    [
+      'a flicker',
+      {
+        path: beastPath,
+        shown: [
+          [0, 1],
+          [0.5, 0],
+          [0.51, 1],
+          [1, 1],
+        ],
+      },
+    ],
+  ])('a broken track (%s) becomes a still frame with its own still', (_case, track) => {
+    expect(trackAnim(track)).toMatchObject({ type: 'still', still: 0 });
+    expect(trackAnim(track)).not.toHaveProperty('track');
+  });
+
   it('a scene without a sky, with a broken layer, or a repeated key is skipped', () => {
     const log = vi.fn();
     const [taiga] = scenes.filter((item) => item.key === 'taiga');

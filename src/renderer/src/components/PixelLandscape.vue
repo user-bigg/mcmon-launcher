@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { CoverTime } from '@shared/catalog';
-import type { Scene } from '@shared/scenes';
+import type { Scene, TrackAnimation } from '@shared/scenes';
 import { CONTEXT_KEY } from '../composables/context';
 import {
   BUILTIN_SCENE,
@@ -26,6 +26,7 @@ import {
   type LayerTile,
   type PlacedLayer,
 } from '../lib/landscape';
+import { vLayerTrack } from '../lib/layer-track';
 
 const EASING = 0.08;
 const SETTLED = 0.001;
@@ -50,6 +51,7 @@ interface LayerView extends PlacedLayer {
   pending: boolean;
   builtin: boolean;
   tile: LayerTile | null;
+  track: TrackAnimation | null;
   animation: string[];
   style: Record<string, string> | undefined;
 }
@@ -197,16 +199,22 @@ const rootStyle = computed(() => ({
 function layerView(layer: PlacedLayer, live: boolean): LayerView {
   const { motion } = layer;
   const keyframes = live ? (motion?.keyframes ?? null) : null;
+  const track = live ? (motion?.track ?? null) : null;
+  const alwaysShown = track !== null && track.track.shown === undefined;
   return {
     ...layer,
     pending: false,
     builtin: props.scene.key === BUILTIN_SCENE_KEY,
     tile: keyframes === null ? null : (motion?.tile ?? null),
+    track,
     animation: keyframes === null ? [] : ['landscape-anim', `landscape-anim-${keyframes}`],
     style:
       motion === null
         ? undefined
-        : { opacity: String(motion.still), ...(keyframes === null ? {} : motion.vars) },
+        : {
+            opacity: String(alwaysShown ? 1 : motion.still),
+            ...(keyframes === null ? {} : motion.vars),
+          },
   };
 }
 
@@ -452,6 +460,7 @@ onBeforeUnmount(() => {
       </div>
       <img
         v-else
+        v-layer-track="{ anim: layer.track, running }"
         class="landscape-image"
         :class="layer.animation"
         :style="layer.style"

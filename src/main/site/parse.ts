@@ -28,9 +28,12 @@ import {
   SCENE_PURPOSES,
   SCENE_TIMES,
   type LayerAnimation,
+  type LayerTrack,
   type Scene,
   type SceneLayer,
   type SceneTime,
+  type ShownPoint,
+  type TrackPoint,
 } from '@shared/scenes';
 import {
   isReportReason,
@@ -63,6 +66,7 @@ const MAX_ROWS = 200;
 const MAX_SCENES = 500;
 const MAX_LAYERS = 32;
 const SCENE_COLUMNS = 384;
+const SCENE_ROWS = 176;
 const MAX_CHART_POINTS = 2000;
 const MAX_REASON_LABEL = 80;
 const TAG = /^[a-z0-9_-]{1,32}$/;
@@ -560,6 +564,10 @@ const MIN_ANIM_SECONDS = 0.2;
 const MAX_ANIM_SECONDS = 3600;
 const MAX_ANIM_STEPS = 10_000;
 const DEFAULT_AMPLITUDE = 2;
+const MAX_TRACK_POINTS = 128;
+// The site allows points 0.05 s apart but rounds their shares to five digits, so a gap may come
+// out a little shorter.
+const MIN_TRACK_GAP_SECONDS = 0.05 - 0.001;
 
 function direction(value: unknown): 1 | -1 | null {
   if (value === undefined) {
@@ -570,6 +578,70 @@ function direction(value: unknown): 1 | -1 | null {
 
 function withDefault<T>(value: unknown, fallback: T, read: (item: unknown) => T | null): T | null {
   return value === undefined ? fallback : read(value);
+}
+
+function trackPoints<T extends readonly [number, ...number[]]>(
+  value: unknown,
+  dur: number,
+  read: (item: unknown[]) => T | null,
+): T[] | null {
+  const items = list(value);
+  if (items.length < 2 || items.length > MAX_TRACK_POINTS) {
+    return null;
+  }
+  const points = items.flatMap((item) => {
+    const point = Array.isArray(item) ? read(item) : null;
+    return point === null ? [] : [point];
+  });
+  const spaced = points.every((point, index) => {
+    const before = points[index - 1];
+    return before === undefined || (point[0] - before[0]) * dur >= MIN_TRACK_GAP_SECONDS;
+  });
+  const [first, last] = [points[0], points.at(-1)];
+  const looped = first?.[0] === 0 && last?.[0] === 1 && first[1] === last[1];
+  return points.length === items.length && spaced && looped ? points : null;
+}
+
+function trackPoint(item: unknown[]): TrackPoint | null {
+  const share = fraction(item[0], 0, 1);
+  const column = integer(item[1], -SCENE_COLUMNS, SCENE_COLUMNS);
+  const row = integer(item[2], -SCENE_ROWS, SCENE_ROWS);
+  const steps = integer(item[3], 0, SCENE_COLUMNS);
+  return item.length !== 4 || share === null || column === null || row === null || steps === null
+    ? null
+    : [share, column, row, steps];
+}
+
+function shownPoint(item: unknown[]): ShownPoint | null {
+  const share = fraction(item[0], 0, 1);
+  const opacity = fraction(item[1], 0, 1);
+  return item.length !== 2 || share === null || opacity === null ? null : [share, opacity];
+}
+
+function landsOnPixels([, column, row, steps]: TrackPoint, next: TrackPoint | undefined): boolean {
+  return (
+    steps === 0 ||
+    (next !== undefined && (next[1] - column) % steps === 0 && (next[2] - row) % steps === 0)
+  );
+}
+
+function layerTrack(value: unknown, dur: number): LayerTrack | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const path = trackPoints(value.path, dur, trackPoint);
+  if (
+    path === null ||
+    path[0]?.[2] !== path.at(-1)?.[2] ||
+    !path.every((point, index) => landsOnPixels(point, path[index + 1]))
+  ) {
+    return null;
+  }
+  if (value.shown === undefined || value.shown === null) {
+    return { path };
+  }
+  const shown = trackPoints(value.shown, dur, shownPoint);
+  return shown === null ? null : { path, shown };
 }
 
 function animation(value: unknown): LayerAnimation | undefined {
@@ -588,17 +660,28 @@ function animation(value: unknown): LayerAnimation | undefined {
   const amp = withDefault(value.amp, DEFAULT_AMPLITUDE, (item) => fraction(item, 0, SCENE_COLUMNS));
   const dir = direction(value.dir);
   const steps = withDefault(value.steps, 0, (item) => integer(item, 0, MAX_ANIM_STEPS));
+  const track = type === 'track' && dur !== null ? layerTrack(value.track, dur) : null;
   if (
     type === null ||
     dur === null ||
     delay === null ||
     amp === null ||
     dir === null ||
-    steps === null
+    steps === null ||
+    (type === 'track' && track === null)
   ) {
     return { type: 'still', dur: 0, delay: 0, amp: DEFAULT_AMPLITUDE, dir: 1, still };
   }
-  return { type, dur, delay, amp, dir, still, ...optional('steps', steps > 0 ? steps : null) };
+  return {
+    type,
+    dur,
+    delay,
+    amp,
+    dir,
+    still,
+    ...optional('steps', steps > 0 ? steps : null),
+    ...optional('track', track),
+  };
 }
 
 function layer(value: unknown): SourcedLayer | null {
