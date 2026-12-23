@@ -168,10 +168,14 @@ export class SiteAssets {
     const ready = names.flatMap((layer, index) =>
       layers[index] === null ? [] : [[layer, this.layerUrl(key, time, layer)] as const],
     );
+    // Not waited for: the cover is shown without them, and the window loads them by address later.
+    const tap = Object.keys(parsed.sources.tap?.[time] ?? {}).map(
+      (layer) => [layer, this.layerUrl(key, time, layer)] as const,
+    );
     return {
       ok: true,
       value: {
-        layers: Object.fromEntries(ready),
+        layers: Object.fromEntries([...ready, ...tap]),
         thumb: thumb === null ? null : this.thumbUrl(key, time),
       },
     };
@@ -251,7 +255,9 @@ export class SiteAssets {
       return null;
     }
     return request.kind === 'layer'
-      ? (parsed.sources.layers[request.time][request.layer] ?? null)
+      ? (parsed.sources.layers[request.time][request.layer] ??
+          parsed.sources.tap?.[request.time][request.layer] ??
+          null)
       : parsed.sources.thumbs[request.time];
   }
 

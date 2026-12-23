@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { pointInLayer, stackTap, tossClip, trackClip } from './scene-tap';
+
+const toss = { floor: 160, goal: 238, speed: 40, gravity: 200 };
+
+describe('a click on a scene', () => {
+  it('is counted in pixels of the layer, with the shift the layer has now', () => {
+    const layer = { left: 100, width: 768, bottom: 500 };
+    expect(pointInLayer({ clientX: 100, clientY: 499 }, layer, 2)).toEqual([0, 175]);
+    expect(pointInLayer({ clientX: 301, clientY: 400 }, layer, 2)).toEqual([100, 126]);
+    expect(pointInLayer({ clientX: 301, clientY: 400 }, { ...layer, left: 90 }, 2)).toEqual([
+      105, 126,
+    ]);
+    expect(pointInLayer({ clientX: 100, clientY: 499 }, { ...layer, width: 400 }, 2)[0]).toBe(92);
+  });
+});
+
+describe('the way of a tossed item', () => {
+  it('falls with acceleration by whole pixels, then rides at one speed', () => {
+    const clip = tossClip(toss, [0, 0], [198, 60]);
+    expect(clip.ms).toBeCloseTo(2000);
+    const [frames = []] = clip.tracks;
+    expect(frames).toHaveLength(102);
+    expect(frames[0]).toMatchObject({ offset: 0, easing: 'step-end' });
+    expect(frames[25]?.offset).toBeCloseTo(0.25);
+    expect(frames[100]).toMatchObject({ offset: 0.5, easing: 'steps(40)' });
+    expect(frames[101]?.offset).toBe(1);
+  });
+
+  it('below the floor stands on it at once, past the goal rides back', () => {
+    const clip = tossClip(toss, [238, 160], [278, 170]);
+    expect(clip.ms).toBeCloseTo(1000);
+    expect(clip.tracks[0]?.map((frame) => frame.transform)).toEqual([
+      `translate(${String(4000 / 384)}%, 0%)`,
+      'translate(0%, 0%)',
+    ]);
+  });
+
+  it('with no way to go stands at the goal and takes no time', () => {
+    const clip = tossClip(toss, [238, 160], [238, 170]);
+    expect(clip).toEqual({ ms: 0, tracks: [[{ transform: 'translate(0%, 0%)' }]] });
+  });
+});
+
+describe('a track played once', () => {
+  it('is moved so that its point falls on the click', () => {
+    const track = {
+      path: [
+        [0, 0, 0, 0],
+        [1, 0, 0, 0],
+      ] as const,
+    };
+    const anim = { type: 'track', dur: 2, delay: 0, amp: 2, dir: 1, still: 0 } as const;
+    const clip = trackClip({ ...anim, track: { path: [...track.path] } }, [100, 88], [196, 132]);
+    expect(clip.ms).toBe(2000);
+    expect(clip.tracks[0]?.[0]?.transform).toBe('translate(25%, 25%)');
+  });
+});
+
+it('tap layers lie right above the layer they name, in their own order', () => {
+  const names = stackTap(
+    [{ name: 'sky' }, { name: 'belt' }, { name: 'front' }],
+    [
+      { name: 'ore', after: 'belt' },
+      { name: 'star', after: 'sky' },
+      { name: 'chips', after: 'belt' },
+    ],
+  ).map((item) => item.name);
+  expect(names).toEqual(['sky', 'star', 'belt', 'ore', 'chips', 'front']);
+});

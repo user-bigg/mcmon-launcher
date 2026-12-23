@@ -124,6 +124,7 @@ const status = computed<StatusLine>(() => {
         :time="server.cover.time"
         :parallax="!quiet"
         :still="quiet"
+        tappable
       />
     </div>
   </section>

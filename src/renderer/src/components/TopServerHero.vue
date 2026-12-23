@@ -35,6 +35,7 @@ const page = computed(() => `/server/${String(server.id)}`);
       :base="sceneBase"
       :time="server.cover.time"
       :height="COVER_ROWS"
+      tappable
     />
     <div class="plate">
       <div class="eyebrow-row">

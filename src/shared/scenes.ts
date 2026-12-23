@@ -61,6 +61,52 @@ export interface SceneLayer {
   anim?: LayerAnimation;
 }
 
+interface TapLayerBase {
+  name: string;
+  depth: number;
+  after: string;
+}
+
+export type ScenePoint = readonly [column: number, row: number];
+
+export interface TapBurst extends TapLayerBase {
+  role: 'burst';
+  at: ScenePoint;
+  anim: TrackAnimation;
+}
+
+export interface TapItem extends TapLayerBase {
+  role: 'item';
+  at: ScenePoint;
+}
+
+export interface TapReact extends TapLayerBase {
+  role: 'react';
+  anim: TrackAnimation;
+  on?: number[];
+}
+
+export interface TapLit extends TapLayerBase {
+  role: 'lit';
+  anim?: LayerAnimation;
+  on?: number[];
+}
+
+export type TapLayer = TapBurst | TapItem | TapReact | TapLit;
+
+export interface TapToss {
+  floor: number;
+  goal: number;
+  speed: number;
+  gravity: number;
+}
+
+export interface SceneTap {
+  steps: number;
+  toss?: TapToss;
+  layers: Record<SceneTime, TapLayer[]>;
+}
+
 export interface SceneDates {
   from: string;
   to: string;
@@ -85,6 +131,7 @@ export interface Scene {
   time?: SceneClock;
   priority?: number;
   moods?: SceneMood[];
+  tap?: SceneTap;
 }
 
 export const SCENE_TIMES: readonly SceneTime[] = ['day', 'sunset', 'night'];

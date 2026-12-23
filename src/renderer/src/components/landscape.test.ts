@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LayerAnimation, Scene, SceneLayer } from '@shared/scenes';
+import type { LayerAnimation, Scene, SceneLayer, TapLayer, TrackAnimation } from '@shared/scenes';
 import { CONTEXT_KEY } from '../composables/context';
 import {
   BUILTIN_SCENE,
@@ -470,5 +470,120 @@ describe('the frame of the built-in scene', () => {
     );
     await view.setProps({ scene: pulseScene(layers), base: BASE });
     expect(view.find('[data-layer="ground"]').classes()).not.toContain('is-builtin');
+  });
+});
+
+describe('a click on the cover', () => {
+  const once = anim({
+    type: 'track',
+    still: 0,
+    track: {
+      path: [
+        [0, 0, 0, 0],
+        [1, 0, 0, 0],
+      ],
+    },
+  }) as TrackAnimation;
+  const chips: TapLayer = {
+    name: 'chips',
+    depth: 1,
+    after: 'sky',
+    role: 'burst',
+    at: [0, 0],
+    anim: once,
+  };
+  const tapped: Scene = {
+    ...pulseScene([{ name: 'sky', depth: 0 }]),
+    tap: { steps: 1, layers: { day: [chips], sunset: [chips], night: [chips] } },
+  };
+
+  const names = (view: VueWrapper): (string | undefined)[] =>
+    view.findAll('[data-layer]').map((node) => node.attributes('data-layer'));
+
+  const cover = (view: VueWrapper): Element => view.find('.landscape').element;
+
+  function click(target: Element, clientY = 10): void {
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY }));
+  }
+
+  beforeEach(() => {
+    HTMLElement.prototype.animate = (): Animation =>
+      ({
+        play: vi.fn(),
+        pause: vi.fn(),
+        cancel: vi.fn(),
+        addEventListener: vi.fn(),
+      }) as unknown as Animation;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 768, 104),
+    );
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+  });
+
+  async function loaded(props: Record<string, unknown> = {}): Promise<VueWrapper> {
+    const view = await mountScene({ scene: tapped, tappable: true, ...props });
+    for (const layer of ['sky', 'chips']) {
+      await view.find(`[data-layer="${layer}"] img`).trigger('load');
+    }
+    return view;
+  }
+
+  it('waits for its pictures, which do not hold back the cover', async () => {
+    const view = await mountScene({ scene: tapped, tappable: true });
+    expect(names(view)).toEqual(['sky']);
+    await view.find('[data-layer="sky"] img').trigger('load');
+    expect(view.find('.landscape').classes()).toContain('is-ready');
+    expect(names(view)).toEqual(['sky', 'chips']);
+    click(cover(view));
+    await flushPromises();
+    expect(names(view)).toEqual(['sky', 'chips']);
+    await view.find('[data-layer="chips"] img').trigger('load');
+    click(cover(view));
+    await flushPromises();
+    expect(names(view)).toEqual(['sky', 'chips', 'chips']);
+  });
+
+  it('does not take clicks on a button, outside the cover or in a window without focus', async () => {
+    const view = await loaded();
+    const button = document.createElement('button');
+    cover(view).after(button);
+    click(button);
+    click(cover(view), 200);
+    await flushPromises();
+    expect(names(view)).toEqual(['sky', 'chips']);
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    click(cover(view));
+    await flushPromises();
+    expect(names(view)).toEqual(['sky', 'chips']);
+  });
+
+  it('a tap layer named clouds is played, not drawn as a drifting strip', async () => {
+    const clouds = [{ ...chips, name: 'clouds' }];
+    const scene = {
+      ...tapped,
+      tap: { steps: 1, layers: { day: clouds, sunset: clouds, night: clouds } },
+    };
+    const view = await mountScene({ scene, tappable: true });
+    await view.find('[data-layer="sky"] img').trigger('load');
+    await view.find('[data-layer="clouds"] img').trigger('load');
+    click(cover(view));
+    await flushPromises();
+    expect(names(view)).toEqual(['sky', 'clouds', 'clouds']);
+    expect(view.findAll('.landscape-strip')).toHaveLength(0);
+  });
+
+  it('is off with reduced motion and where it was not asked for', async () => {
+    const off = await mountScene({ scene: tapped });
+    await off.find('[data-layer="sky"] img').trigger('load');
+    expect(names(off)).toEqual(['sky']);
+    off.unmount();
+    reducedMotion(true);
+    const reduced = await mountScene({ scene: tapped, tappable: true });
+    await reduced.find('[data-layer="sky"] img').trigger('load');
+    expect(names(reduced)).toEqual(['sky']);
   });
 });

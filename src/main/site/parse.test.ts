@@ -801,6 +801,82 @@ describe('scenes', () => {
     expect(trackAnim(track)).not.toHaveProperty('track');
   });
 
+  describe('tap', () => {
+    const url = 'https://mc-mon.ru/images/landscapes/taiga-day/part.png';
+    const anim = {
+      type: 'track',
+      dur: 1,
+      delay: 0,
+      still: 0,
+      track: {
+        path: [
+          [0, 0, 0, 0],
+          [1, 0, 0, 0],
+        ],
+      },
+    };
+    const toss = { floor: 163, goal: 238, speed: 40, gravity: 400 };
+    const burst = { name: 'chips', depth: 1, url, after: 'sky', role: 'burst', at: [10, 20], anim };
+    const item = { name: 'ore', depth: 1, url, after: 'sky', role: 'item', at: [5, 6] };
+    const react = { name: 'smoke', depth: 1, url, after: 'sky', role: 'react', on: [5], anim };
+    const lit = { name: 'gauge', depth: 1, url, after: 'sky', role: 'lit', on: [1, 2] };
+    const parts = [burst, item, react, lit];
+
+    function tapOf(items: unknown[], patch: Record<string, unknown> = {}): unknown {
+      const [taiga] = scenes.filter((one) => one.key === 'taiga');
+      const tap = { steps: 5, toss, layers: { day: items, sunset: items, night: items }, ...patch };
+      const log = vi.fn();
+      const [parsed] = parseScenes([{ ...taiga, tap }], log) ?? [];
+      expect(parsed?.scene.key).toBe('taiga');
+      expect(log).toHaveBeenCalledTimes(parsed?.scene.tap === undefined ? 1 : 0);
+      expect(parsed?.sources.tap === undefined).toBe(parsed?.scene.tap === undefined);
+      return parsed?.scene.tap;
+    }
+
+    it('reaches the renderer without addresses', () => {
+      expect(tapOf(parts)).toMatchObject({
+        steps: 5,
+        toss,
+        layers: {
+          day: [
+            { name: 'chips', role: 'burst', at: [10, 20] },
+            { name: 'ore', role: 'item', at: [5, 6] },
+            { name: 'smoke', role: 'react', on: [5] },
+            { name: 'gauge', role: 'lit', on: [1, 2] },
+          ],
+        },
+      });
+      expect(JSON.stringify(tapOf(parts))).not.toContain('https:');
+    });
+
+    it('a layer with an unknown role is skipped alone', () => {
+      expect(tapOf([...parts, { ...lit, name: 'later', role: 'spin' }])).toEqual(tapOf(parts));
+    });
+
+    it.each<[string, unknown[], Record<string, unknown>?]>([
+      ['a name of an ordinary layer', [...parts, { ...lit, name: 'sky' }]],
+      ['a repeated name', [...parts, lit]],
+      ['after an unknown layer', [...parts, { ...lit, name: 'x', after: 'nowhere' }]],
+      ['a burst without at', [item, { ...burst, at: undefined }]],
+      ['an item without at', [{ ...item, at: undefined }]],
+      ['a delayed burst', [item, { ...burst, anim: { ...anim, delay: 1 } }]],
+      ['a react that is not a track', [item, { ...react, anim: { type: 'pulse', dur: 1 } }]],
+      ['a step past the last', [item, { ...lit, on: [6] }]],
+      ['an item without toss', parts, { toss: null }],
+      ['toss without an item', [burst, react]],
+      ['no gravity', parts, { toss: { ...toss, gravity: undefined } }],
+      ['zero speed', parts, { toss: { ...toss, speed: 0 } }],
+      ['gravity too weak to ever land', parts, { toss: { ...toss, gravity: 1e-310 } }],
+      ['no steps', parts, { steps: 0 }],
+      [
+        'too many layers',
+        [item, ...Array.from({ length: 32 }, (_, at) => ({ ...lit, name: `l${String(at)}` }))],
+      ],
+    ])('%s drops the whole tap and keeps the scene', (_case, items, patch) => {
+      expect(tapOf(items, patch)).toBeUndefined();
+    });
+  });
+
   it('a scene without a sky, with a broken layer, or a repeated key is skipped', () => {
     const log = vi.fn();
     const [taiga] = scenes.filter((item) => item.key === 'taiga');

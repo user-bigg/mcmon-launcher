@@ -5,6 +5,7 @@ import type {
   Scene,
   SceneClock,
   SceneDates,
+  SceneLayer,
   SceneMood,
   ScenePurpose,
   SceneTime,
@@ -271,19 +272,25 @@ export function layerUrl(source: LayerSource, ref: LayerRef): string {
   return `${source.replace(/\/+$/, '')}/${ref.scene}-${ref.time}/${ref.layer}.png`;
 }
 
+export function placeLayer(
+  scene: string,
+  time: SceneTime,
+  { name, depth, anim }: SceneLayer,
+  source: LayerSource,
+): PlacedLayer {
+  return {
+    name,
+    depth,
+    url: layerUrl(source, { scene, time, layer: name }),
+    motion: layerMotion(name, anim),
+  };
+}
+
 export function placeLayers(scene: Scene, time: SceneTime, source: LayerSource): PlacedLayer[] {
   return scene.layers[time]
     .map((layer, order) => ({ layer, order }))
     .sort((a, b) => a.layer.depth - b.layer.depth || a.order - b.order)
-    .map(({ layer }) => {
-      const motion = layerMotion(layer.name, layer.anim);
-      return {
-        name: layer.name,
-        depth: layer.depth,
-        url: layerUrl(source, { scene: scene.key, time, layer: layer.name }),
-        motion,
-      };
-    });
+    .map(({ layer }) => placeLayer(scene.key, time, layer, source));
 }
 
 function clamp(value: number, limit: number): number {

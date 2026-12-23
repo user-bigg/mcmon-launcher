@@ -18,6 +18,7 @@ import {
   parallaxReach,
   parallaxRoom,
   pixelScale,
+  placeLayer,
   placeLayers,
   SCENE_HEIGHT,
   SCENE_WIDTH,
@@ -26,7 +27,9 @@ import {
   type LayerTile,
   type PlacedLayer,
 } from '../lib/landscape';
-import { vLayerTrack } from '../lib/layer-track';
+import { vLayerTrack, vPlayOnce } from '../lib/layer-track';
+import { pointInLayer, stackTap, type Clip } from '../lib/scene-tap';
+import { useSceneTap } from '../composables/useSceneTap';
 
 const EASING = 0.08;
 const SETTLED = 0.001;
@@ -43,8 +46,9 @@ const props = withDefaults(
     focus?: number;
     cover?: boolean;
     standIn?: boolean;
+    tappable?: boolean;
   }>(),
-  { time: 'auto', parallax: true, still: false, cover: false, standIn: true },
+  { time: 'auto', parallax: true, still: false, cover: false, standIn: true, tappable: false },
 );
 
 interface LayerView extends PlacedLayer {
@@ -54,6 +58,14 @@ interface LayerView extends PlacedLayer {
   track: TrackAnimation | null;
   animation: string[];
   style: Record<string, string> | undefined;
+}
+
+interface TapView extends LayerView {
+  key: string;
+  after: string;
+  hidden: boolean;
+  clip: Clip | null;
+  done: () => void;
 }
 
 const root = useTemplateRef<HTMLDivElement>('root');
@@ -112,7 +124,24 @@ const standingIn = computed(
     props.scene.key !== BUILTIN_SCENE_KEY &&
     ((!ready.value && overdue.value) || holding.value),
 );
-const stack = computed<LayerView[]>(() => [
+const running = computed(() => !props.still && visible.value && focused.value && shown.value);
+const tap = useSceneTap({
+  scene: () => props.scene,
+  time: () => resolvedTime.value,
+  live: () => props.tappable && animated.value && ready.value,
+});
+const tapViews = computed<TapView[]>(() =>
+  tap.sprites.value.map((sprite) => {
+    const placed = placeLayer(props.scene.key, resolvedTime.value, sprite.layer, props.base);
+    // Only ordinary clouds drift by their name: a strip in place of a clip would never finish.
+    const motion = sprite.layer.anim === undefined ? null : placed.motion;
+    return { ...layerView({ ...placed, motion }, true), ...sprite };
+  }),
+);
+const tapReady = computed(
+  () => tapViews.value.length > 0 && tapViews.value.every((view) => loadedUrls.value.has(view.url)),
+);
+const stack = computed<(LayerView | TapView)[]>(() => [
   ...(standingIn.value
     ? placeLayers(BUILTIN_SCENE, 'day', builtinLayerUrl).map((layer) => ({
         ...layerView(layer, animated.value),
@@ -120,7 +149,10 @@ const stack = computed<LayerView[]>(() => [
         name: BUILTIN_SCENE_KEY + '-' + layer.name,
       }))
     : []),
-  ...layers.value.map((layer) => ({ ...layer, pending: !ready.value })),
+  ...stackTap(
+    layers.value.map((layer) => ({ ...layer, pending: !ready.value })),
+    tapViews.value,
+  ),
 ]);
 
 function awaitLayers(): void {
@@ -171,7 +203,6 @@ const sink = computed(() =>
 const shift = computed(() =>
   focusShift(width.value, pixel.value, props.focus ?? props.scene.focus),
 );
-const running = computed(() => !props.still && visible.value && focused.value && shown.value);
 const moving = computed(() => props.parallax && running.value && !reduced.value);
 const motion = computed(() => {
   if (props.still) {
@@ -235,7 +266,9 @@ function layerNodes(): HTMLElement[] {
 
 function render(): void {
   const nodes = layerNodes();
-  const bounded = nodes.filter((node) => node.dataset.drifts === undefined);
+  const bounded = nodes.filter(
+    (node) => node.dataset.drifts === undefined && node.dataset.tap === undefined,
+  );
   const deepest = Math.max(0, ...bounded.map((node) => Number(node.dataset.depth)));
   const reach = parallaxReach(
     width.value,
@@ -276,6 +309,29 @@ function onPointer(event: PointerEvent): void {
   const offset = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
   pointer.target = Math.max(-1, Math.min(1, offset));
   requestFrame();
+}
+
+function onTap(event: MouseEvent): void {
+  const rect = box();
+  const inside =
+    rect !== undefined &&
+    event.clientX >= rect.left &&
+    event.clientX < rect.right &&
+    event.clientY >= rect.top &&
+    event.clientY < rect.bottom;
+  if (!inside || !running.value || !tapReady.value || onControl(event.target)) {
+    return;
+  }
+  tap.hit((name) => {
+    const node = layerNodes().find((item) => item.dataset.layer === name);
+    return node === undefined
+      ? null
+      : pointInLayer(event, node.getBoundingClientRect(), pixel.value);
+  });
+}
+
+function onControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('a, button, input') !== null;
 }
 
 function start(): void {
@@ -347,7 +403,22 @@ watch(moving, (isMoving) => {
   reset();
 });
 
+// A sprite added between pointer moves would stand without the shift its layer already has.
+watch(
+  tapViews,
+  () => {
+    if (moving.value) {
+      render();
+    }
+  },
+  { flush: 'post' },
+);
+
+let tapTarget: HTMLElement | null = null;
+
 onMounted(() => {
+  tapTarget = root.value?.parentElement ?? null;
+  tapTarget?.addEventListener('click', onTap);
   measure();
   if (!ready.value) {
     awaitLayers();
@@ -383,6 +454,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  tapTarget?.removeEventListener('click', onTap);
   stop();
   clearTimeout(overdueTimer);
   clearTimeout(holdTimer);
@@ -413,9 +485,14 @@ onBeforeUnmount(() => {
   >
     <div
       v-for="layer in stack"
-      :key="layer.name"
+      :key="'key' in layer ? layer.key : layer.name"
       class="landscape-layer"
-      :class="{ 'is-pending': layer.pending, 'is-builtin': layer.builtin }"
+      :class="{
+        'is-pending': layer.pending,
+        'is-builtin': layer.builtin,
+        'is-hidden': 'hidden' in layer && layer.hidden,
+      }"
+      :data-tap="'key' in layer ? '' : undefined"
       :data-layer="layer.name"
       :data-depth="layer.depth"
       :data-drifts="layer.tile === 'x' ? '' : undefined"
@@ -458,6 +535,17 @@ onBeforeUnmount(() => {
           @error="fail(layer.url)"
         />
       </div>
+      <img
+        v-else-if="'clip' in layer && layer.clip !== null"
+        v-play-once="{ clip: layer.clip, running, done: layer.done }"
+        class="landscape-image"
+        :style="layer.style"
+        :src="layer.url"
+        alt=""
+        :width="SCENE_WIDTH"
+        :height="SCENE_HEIGHT"
+        draggable="false"
+      />
       <img
         v-else
         v-layer-track="{ anim: layer.track, running }"
@@ -518,6 +606,10 @@ onBeforeUnmount(() => {
 
 .landscape-layer.is-builtin {
   translate: var(--lx-scene-shift) var(--lx-builtin-sink);
+}
+
+.landscape-layer.is-hidden {
+  visibility: hidden;
 }
 
 .is-moving .landscape-layer {

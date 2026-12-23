@@ -31,8 +31,12 @@ import {
   type LayerTrack,
   type Scene,
   type SceneLayer,
+  type SceneTap,
   type SceneTime,
   type ShownPoint,
+  type TapLayer,
+  type TapToss,
+  type TrackAnimation,
   type TrackPoint,
 } from '@shared/scenes';
 import {
@@ -65,6 +69,9 @@ const MAX_FREE_TOP_SLOTS = 100;
 const MAX_ROWS = 200;
 const MAX_SCENES = 500;
 const MAX_LAYERS = 32;
+const MAX_TAP_STEPS = 100;
+const MIN_TAP_PACE = 1;
+const MAX_TAP_PACE = 100_000;
 const SCENE_COLUMNS = 384;
 const SCENE_ROWS = 176;
 const MAX_CHART_POINTS = 2000;
@@ -85,6 +92,7 @@ const DEFAULT_ACCESS: ServerAccess = { license: true, nick: false };
 
 export interface SceneSources {
   layers: Record<SceneTime, Record<string, string>>;
+  tap?: Record<SceneTime, Record<string, string>>;
   thumbs: Record<SceneTime, string | null>;
 }
 
@@ -710,6 +718,140 @@ function layers(value: unknown): SourcedLayer[] | null {
   return parsed.length === 0 || unique.size !== parsed.length ? null : parsed;
 }
 
+interface SourcedTapLayer {
+  layer: TapLayer;
+  url: string;
+}
+
+interface SourcedTap {
+  tap: SceneTap;
+  sources: Record<SceneTime, Record<string, string>>;
+}
+
+const TAP_ROLES = ['burst', 'item', 'react', 'lit'] as const;
+
+function tapPace(value: unknown): number | null {
+  return fraction(value, MIN_TAP_PACE, MAX_TAP_PACE);
+}
+
+function tapToss(value: unknown): TapToss | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const floor = integer(value.floor, 0, SCENE_ROWS - 1);
+  const goal = integer(value.goal, 0, SCENE_COLUMNS - 1);
+  const speed = tapPace(value.speed);
+  const gravity = tapPace(value.gravity);
+  return floor === null || goal === null || speed === null || gravity === null
+    ? null
+    : { floor, goal, speed, gravity };
+}
+
+function tapPoint(value: unknown): readonly [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return null;
+  }
+  const column = integer(value[0], 0, SCENE_COLUMNS - 1);
+  const row = integer(value[1], 0, SCENE_ROWS - 1);
+  return column === null || row === null ? null : [column, row];
+}
+
+function tapSteps(value: unknown, steps: number): number[] | null {
+  const on = list(value).map((item) => integer(item, 1, steps));
+  return on.length === 0 || on.length > steps || on.includes(null) ? null : (on as number[]);
+}
+
+function playedOnce(anim: LayerAnimation | undefined): TrackAnimation | null {
+  return anim?.track === undefined || anim.delay !== 0 ? null : { ...anim, track: anim.track };
+}
+
+function tapLayer(value: Record<string, unknown>, steps: number): SourcedTapLayer | null {
+  const drawn = layer(value);
+  const role = oneOf(value.role, TAP_ROLES);
+  const anywhere = value.on === undefined || value.on === null;
+  const on = anywhere ? null : tapSteps(value.on, steps);
+  if (drawn === null || role === null || typeof value.after !== 'string') {
+    return null;
+  }
+  const { name, depth, url, anim } = drawn;
+  const base = { name, depth, after: value.after };
+  const at = tapPoint(value.at);
+  const once = playedOnce(anim);
+  switch (role) {
+    case 'burst':
+      return at === null || once === null
+        ? null
+        : { url, layer: { ...base, role, at, anim: once } };
+    case 'item':
+      return at === null ? null : { url, layer: { ...base, role, at } };
+    case 'react':
+      return once === null || (!anywhere && on === null)
+        ? null
+        : { url, layer: { ...base, role, anim: once, ...optional('on', on) } };
+    case 'lit':
+      return !anywhere && on === null
+        ? null
+        : { url, layer: { ...base, role, ...optional('anim', anim), ...optional('on', on) } };
+  }
+}
+
+function tapLayers(
+  value: unknown,
+  steps: number,
+  tossed: boolean,
+  drawn: readonly SourcedLayer[],
+): SourcedTapLayer[] | null {
+  if (!Array.isArray(value) || value.length > MAX_LAYERS) {
+    return null;
+  }
+  const known = value.filter(
+    (item) => !isRecord(item) || typeof item.role !== 'string' || oneOf(item.role, TAP_ROLES),
+  );
+  const parsed = known.flatMap((item) => {
+    const one = isRecord(item) ? tapLayer(item, steps) : null;
+    return one === null ? [] : [one];
+  });
+  const below = new Set(drawn.map((item) => item.name));
+  const names = new Set([...below, ...parsed.map((item) => item.layer.name)]);
+  const valid =
+    parsed.length === known.length &&
+    names.size === below.size + parsed.length &&
+    parsed.every((item) => below.has(item.layer.after)) &&
+    parsed.some((item) => item.layer.role === 'item') === tossed;
+  return valid ? parsed : null;
+}
+
+function sceneTap(value: unknown, drawn: Record<SceneTime, SourcedLayer[]>): SourcedTap | null {
+  if (!isRecord(value) || !isRecord(value.layers)) {
+    return null;
+  }
+  const steps = integer(value.steps, 1, MAX_TAP_STEPS);
+  const tossed = value.toss !== undefined && value.toss !== null;
+  const toss = tossed ? tapToss(value.toss) : null;
+  if (steps === null || (tossed && toss === null)) {
+    return null;
+  }
+  const read = (time: SceneTime, items: Record<string, unknown>): SourcedTapLayer[] | null =>
+    tapLayers(items[time], steps, tossed, drawn[time]);
+  const day = read('day', value.layers);
+  const sunset = read('sunset', value.layers);
+  const night = read('night', value.layers);
+  if (day === null || sunset === null || night === null) {
+    return null;
+  }
+  const sourced = { day, sunset, night };
+  return {
+    tap: {
+      steps,
+      ...optional('toss', toss),
+      layers: perTimeMap(sourced, (items) => items.map((item) => item.layer)),
+    },
+    sources: perTimeMap(sourced, (items) =>
+      Object.fromEntries(items.map((item) => [item.layer.name, item.url])),
+    ),
+  };
+}
+
 function dates(value: unknown): Scene['dates'] {
   if (!isRecord(value)) {
     return undefined;
@@ -734,7 +876,7 @@ function optional<K extends string, V>(key: K, value: V | null | undefined): Par
   return value === null || value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 }
 
-function sceneOf(value: unknown): ParsedScene | null {
+function sceneOf(value: unknown, log: ParseLog): ParsedScene | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -746,6 +888,10 @@ function sceneOf(value: unknown): ParsedScene | null {
   const sourced = perTime(value.layers, layers);
   if (key === null || purpose === null || skies === null || sourced === null) {
     return null;
+  }
+  const tap = sceneTap(value.tap, sourced);
+  if (tap === null && isRecord(value.tap)) {
+    log(`site: skipped tap of scene ${key}`);
   }
   const thumbs = isRecord(value.thumbs) ? value.thumbs : {};
   const moods = list(value.moods).filter((mood) => oneOf(mood, SCENE_MOODS) !== null);
@@ -763,6 +909,7 @@ function sceneOf(value: unknown): ParsedScene | null {
     ...optional('time', purpose === 'holiday' ? clockWindow(value.time) : undefined),
     ...optional('priority', purpose === 'holiday' ? integer(value.priority, -1000, 1000) : null),
     ...optional('moods', purpose === 'mood' ? (moods as Scene['moods']) : undefined),
+    ...optional('tap', tap?.tap),
   };
   return {
     scene,
@@ -770,6 +917,7 @@ function sceneOf(value: unknown): ParsedScene | null {
       layers: perTimeMap(sourced, (items) =>
         Object.fromEntries(items.map((item) => [item.name, item.url])),
       ),
+      ...optional('tap', tap?.sources),
       thumbs: {
         day: httpsUrl(thumbs.day),
         sunset: httpsUrl(thumbs.sunset),
@@ -793,7 +941,7 @@ export function parseScenes(value: unknown, log: ParseLog): ParsedScene[] | null
   }
   const seen = new Set<string>();
   return items.slice(0, MAX_SCENES).flatMap((item, index) => {
-    const parsed = sceneOf(item);
+    const parsed = sceneOf(item, log);
     if (parsed === null || seen.has(parsed.scene.key)) {
       log(`site: skipped scenes[${String(index)}]`);
       return [];

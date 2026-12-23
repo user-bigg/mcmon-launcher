@@ -109,6 +109,23 @@ describe('layer cache', () => {
     expect(download.mock.calls.length).toBe(calls);
   });
 
+  it('tap layers get addresses at once and are downloaded only when asked for', async () => {
+    const { assets: site, download } = assets(() => Promise.resolve({ ok: true, bytes: PNG }));
+    const remote = 'https://mc-mon.ru/images/landscapes/taiga-day/ore.png';
+    const taiga = manifest.find((item) => item.scene.key === 'taiga');
+    if (taiga !== undefined) {
+      taiga.sources.tap = { day: { ore: remote }, sunset: {}, night: {} };
+    }
+    const result = await site.ensureScene('taiga', 'day');
+    expect(result.ok ? result.value.layers.ore : null).toBe(
+      'app://launcher/cache/landscapes/taiga-day/ore.png',
+    );
+    expect(download.mock.calls.map(([url]) => url)).not.toContain(remote);
+    const file = await site.resolve({ kind: 'layer', scene: 'taiga', time: 'day', layer: 'ore' });
+    expect(file).toMatch(/taiga-day[\\/]ore\.png$/);
+    expect(download.mock.calls.map(([url]) => url)).toContain(remote);
+  });
+
   it('a new layer URL in the manifest triggers a re-download', async () => {
     const { assets: site, download } = assets(() => Promise.resolve({ ok: true, bytes: PNG }));
     await site.resolve({ kind: 'layer', scene: 'taiga', time: 'day', layer: 'sky' });

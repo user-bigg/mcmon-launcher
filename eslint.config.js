@@ -112,6 +112,7 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
+      'vue/one-component-per-file': 'off',
     },
   },
   prettier,

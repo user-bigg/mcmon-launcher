@@ -1,5 +1,6 @@
 import type { ObjectDirective } from 'vue';
 import type { ShownPoint, TrackAnimation, TrackPoint } from '@shared/scenes';
+import type { Clip } from './scene-tap';
 import { SCENE_HEIGHT, SCENE_WIDTH } from './landscape';
 
 const HELD = 'step-end';
@@ -9,10 +10,14 @@ export interface TrackPlayback {
   running: boolean;
 }
 
+export function shift(columns: number, rows: number): string {
+  return `translate(${String((columns * 100) / SCENE_WIDTH)}%, ${String((rows * 100) / SCENE_HEIGHT)}%)`;
+}
+
 export function moveKeyframes(path: readonly TrackPoint[]): Keyframe[] {
   return path.map(([offset, column, row, steps]) => ({
     offset,
-    transform: `translate(${String((column * 100) / SCENE_WIDTH)}%, ${String((row * 100) / SCENE_HEIGHT)}%)`,
+    transform: shift(column, row),
     easing: steps > 0 ? `steps(${String(steps)})` : HELD,
   }));
 }
@@ -57,6 +62,31 @@ function setRunning(element: HTMLElement, running: boolean): void {
     }
   }
 }
+
+export interface ClipPlayback {
+  clip: Clip;
+  running: boolean;
+  done: () => void;
+}
+
+export const vPlayOnce: ObjectDirective<HTMLElement, ClipPlayback> = {
+  mounted(element, { value: { clip, running, done } }) {
+    const animations = clip.tracks.map((keyframes) =>
+      element.animate(keyframes, { duration: clip.ms, fill: 'both' }),
+    );
+    playing.set(element, animations);
+    animations[0]?.addEventListener('finish', done, { once: true });
+    setRunning(element, running);
+  },
+  updated(element, { value, oldValue }) {
+    if (value.running !== oldValue?.running) {
+      setRunning(element, value.running);
+    }
+  },
+  beforeUnmount(element) {
+    cancel(element);
+  },
+};
 
 export const vLayerTrack: ObjectDirective<HTMLElement, TrackPlayback> = {
   mounted(element, { value }) {

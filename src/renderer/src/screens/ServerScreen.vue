@@ -555,6 +555,7 @@ watch(
           :base="scenes.base"
           :time="card.cover.time"
           :height="COVER_ROWS"
+          tappable
         />
       </div>
 
