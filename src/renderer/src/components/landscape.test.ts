@@ -174,6 +174,7 @@ describe('a layer on a track', () => {
     keyframes: Keyframe[];
     timing: KeyframeAnimationOptions;
     state: string;
+    startTime?: number;
   }
 
   let animations: FakeAnimation[] = [];
@@ -222,7 +223,10 @@ describe('a layer on a track', () => {
       };
       animations.push(item);
       return {
-        play: () => (item.state = 'running'),
+        set startTime(value: number) {
+          item.startTime = value;
+          item.state = 'running';
+        },
         pause: () => (item.state = 'paused'),
         cancel: () => (item.state = 'cancelled'),
       } as unknown as Animation;
@@ -266,6 +270,18 @@ describe('a layer on a track', () => {
     window.dispatchEvent(new Event('focus'));
     await flushPromises();
     expect(states()).toEqual(['running', 'running', 'running']);
+  });
+
+  it('all tracks keep one start, also after a pause', async () => {
+    await mountScene({ scene: tracked });
+    const starts = (): number => new Set(animations.map((item) => item.startTime)).size;
+    expect(starts()).toBe(1);
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(starts()).toBe(1);
+    expect(animations[0]?.startTime).toBeTypeOf('number');
   });
 
   it('starts paused in a window that is not in focus', async () => {

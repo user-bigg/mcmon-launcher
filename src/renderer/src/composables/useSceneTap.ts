@@ -31,6 +31,7 @@ interface SceneTapInput {
   scene: () => Scene;
   time: () => SceneTime;
   live: () => boolean;
+  now: () => number;
 }
 
 interface SceneTapState {
@@ -86,7 +87,10 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     step.value += 1;
     const reacts = layers.value
       .filter((layer): layer is TapReact => layer.role === 'react' && isOn(layer, step.value))
-      .map((layer) => ({ id: play(layer, trackClip(layer.anim)), dur: layer.anim.dur }));
+      .map((layer) => ({
+        id: play(layer, trackClip(layer.anim, input.now())),
+        dur: layer.anim.dur,
+      }));
     if (step.value < tap.value.steps) {
       return;
     }
@@ -106,14 +110,14 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     if (item === undefined || from === null || flying >= MAX_FLIGHTS || !tap.value?.toss) {
       return;
     }
-    play(item, tossClip(tap.value.toss, item.at, from));
+    play(item, tossClip(tap.value.toss, input.now(), item.at, from));
   }
 
   function hit(pointIn: (layer: string) => ScenePoint | null): void {
     for (const layer of layers.value) {
       const point = layer.role === 'burst' ? pointIn(layer.name) : null;
       if (layer.role === 'burst' && point !== null) {
-        play(layer, trackClip(layer.anim, layer.at, point));
+        play(layer, trackClip(layer.anim, input.now(), layer.at, point));
       }
     }
     if (tap.value?.toss === undefined) {

@@ -28,6 +28,7 @@ import {
   type PlacedLayer,
 } from '../lib/landscape';
 import { vLayerTrack, vPlayOnce } from '../lib/layer-track';
+import { createSceneClock } from '../lib/scene-clock';
 import { pointInLayer, stackTap, type Clip } from '../lib/scene-tap';
 import { useSceneTap } from '../composables/useSceneTap';
 
@@ -125,10 +126,13 @@ const standingIn = computed(
     ((!ready.value && overdue.value) || holding.value),
 );
 const running = computed(() => !props.still && visible.value && focused.value && shown.value);
+const sceneClock = createSceneClock();
+watch(running, sceneClock.setRunning, { immediate: true, flush: 'sync' });
 const tap = useSceneTap({
   scene: () => props.scene,
   time: () => resolvedTime.value,
   live: () => props.tappable && animated.value && ready.value,
+  now: sceneClock.now,
 });
 const tapViews = computed<TapView[]>(() =>
   tap.sprites.value.map((sprite) => {
@@ -537,7 +541,7 @@ onBeforeUnmount(() => {
       </div>
       <img
         v-else-if="'clip' in layer && layer.clip !== null"
-        v-play-once="{ clip: layer.clip, running, done: layer.done }"
+        v-play-once="{ clip: layer.clip, clock: sceneClock, running, done: layer.done }"
         class="landscape-image"
         :style="layer.style"
         :src="layer.url"
@@ -548,7 +552,7 @@ onBeforeUnmount(() => {
       />
       <img
         v-else
-        v-layer-track="{ anim: layer.track, running }"
+        v-layer-track="{ anim: layer.track, clock: sceneClock, running }"
         class="landscape-image"
         :class="layer.animation"
         :style="layer.style"

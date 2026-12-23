@@ -52,7 +52,7 @@ function setup(layers = parts, tossed = true): Setup {
   } as unknown as Scene;
   scope = effectScope();
   const state = scope.run(() =>
-    useSceneTap({ scene: () => scene, time: () => 'day', live: () => live.value }),
+    useSceneTap({ scene: () => scene, time: () => 'day', live: () => live.value, now: () => 0 }),
   );
   if (state === undefined) {
     throw new Error('no scope');

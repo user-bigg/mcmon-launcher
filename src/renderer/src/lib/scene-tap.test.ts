@@ -17,7 +17,7 @@ describe('a click on a scene', () => {
 
 describe('the way of a tossed item', () => {
   it('falls with acceleration by whole pixels, then rides at one speed', () => {
-    const clip = tossClip(toss, [0, 0], [198, 60]);
+    const clip = tossClip(toss, 0, [0, 0], [198, 60]);
     expect(clip.ms).toBeCloseTo(2000);
     const [frames = []] = clip.tracks;
     expect(frames).toHaveLength(102);
@@ -27,8 +27,21 @@ describe('the way of a tossed item', () => {
     expect(frames[101]?.offset).toBe(1);
   });
 
+  it('leaves the floor on a whole tick of the scene, whenever it was clicked', () => {
+    for (const now of [4, 137, 1010.5, 98_765.4]) {
+      const clip = tossClip(toss, now, [0, 0], [198, 60]);
+      const [leaves, arrives] = (clip.tracks[0] ?? []).slice(-2);
+      expect(leaves?.easing).toBe('steps(40)');
+      const left = now + (leaves?.offset ?? 0) * clip.ms;
+      expect(Math.abs(left / 25 - Math.round(left / 25))).toBeLessThan(1e-6);
+      expect(left - now - 1000).toBeGreaterThanOrEqual(-1e-6);
+      expect(left - now - 1000).toBeLessThan(25);
+      expect(arrives?.offset).toBe(1);
+    }
+  });
+
   it('below the floor stands on it at once, past the goal rides back', () => {
-    const clip = tossClip(toss, [238, 160], [278, 170]);
+    const clip = tossClip(toss, 0, [238, 160], [278, 170]);
     expect(clip.ms).toBeCloseTo(1000);
     expect(clip.tracks[0]?.map((frame) => frame.transform)).toEqual([
       `translate(${String(4000 / 384)}%, 0%)`,
@@ -37,8 +50,8 @@ describe('the way of a tossed item', () => {
   });
 
   it('with no way to go stands at the goal and takes no time', () => {
-    const clip = tossClip(toss, [238, 160], [238, 170]);
-    expect(clip).toEqual({ ms: 0, tracks: [[{ transform: 'translate(0%, 0%)' }]] });
+    const clip = tossClip(toss, 0, [238, 160], [238, 170]);
+    expect(clip).toEqual({ start: 0, ms: 0, tracks: [[{ transform: 'translate(0%, 0%)' }]] });
   });
 });
 
@@ -51,7 +64,13 @@ describe('a track played once', () => {
       ] as const,
     };
     const anim = { type: 'track', dur: 2, delay: 0, amp: 2, dir: 1, still: 0 } as const;
-    const clip = trackClip({ ...anim, track: { path: [...track.path] } }, [100, 88], [196, 132]);
+    const clip = trackClip(
+      { ...anim, track: { path: [...track.path] } },
+      300,
+      [100, 88],
+      [196, 132],
+    );
+    expect(clip.start).toBe(300);
     expect(clip.ms).toBe(2000);
     expect(clip.tracks[0]?.[0]?.transform).toBe('translate(25%, 25%)');
   });

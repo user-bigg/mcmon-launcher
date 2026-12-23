@@ -3,6 +3,7 @@ import { SCENE_HEIGHT, SCENE_WIDTH } from './landscape';
 import { moveKeyframes, shift, shownKeyframes } from './layer-track';
 
 export interface Clip {
+  start: number;
   ms: number;
   tracks: Keyframe[][];
 }
@@ -17,7 +18,12 @@ export function pointInLayer(
   return [Math.floor((click.clientX - left) / pixel), Math.floor((click.clientY - top) / pixel)];
 }
 
-export function trackClip(anim: TrackAnimation, at?: ScenePoint, to?: ScenePoint): Clip {
+export function trackClip(
+  anim: TrackAnimation,
+  start: number,
+  at?: ScenePoint,
+  to?: ScenePoint,
+): Clip {
   const { path, shown } = anim.track;
   const [columns, rows] =
     at === undefined || to === undefined ? [0, 0] : [to[0] - at[0], to[1] - at[1]];
@@ -25,34 +31,53 @@ export function trackClip(anim: TrackAnimation, at?: ScenePoint, to?: ScenePoint
     ([share, column, row, steps]) => [share, column + columns, row + rows, steps] as const,
   );
   return {
+    start,
     ms: anim.dur * 1000,
     tracks: [moveKeyframes(moved), ...(shown === undefined ? [] : [shownKeyframes(shown)])],
   };
 }
 
-export function tossClip(toss: TapToss, at: ScenePoint, from: ScenePoint): Clip {
+// An item leaves the place it fell to on a whole tick of the scene's clock, as the belt does:
+// items that step in different frames would tremble against each other.
+function departure(landed: number, speed: number): number {
+  const tick = 1000 / speed;
+  return Math.ceil(landed / tick) * tick;
+}
+
+export function tossClip(toss: TapToss, now: number, at: ScenePoint, from: ScenePoint): Clip {
   const [column, clicked] = from;
-  const start = Math.min(clicked, toss.floor);
-  const drop = toss.floor - start;
+  const top = Math.min(clicked, toss.floor);
+  const drop = toss.floor - top;
   const ride = Math.abs(toss.goal - column);
   const fallMs = Math.sqrt((2 * drop) / toss.gravity) * 1000;
-  const ms = fallMs + (ride / toss.speed) * 1000;
+  const departMs = ride > 0 ? departure(now + fallMs, toss.speed) - now : fallMs;
+  const ms = departMs + (ride / toss.speed) * 1000;
   const place = (x: number, y: number): string => shift(x - at[0], y - at[1]);
   if (ms === 0) {
-    return { ms, tracks: [[{ transform: place(toss.goal, toss.floor) }]] };
+    return { start: now, ms, tracks: [[{ transform: place(toss.goal, toss.floor) }]] };
   }
   const fall = Array.from({ length: drop }, (_, fallen) => ({
     offset: (fallMs * Math.sqrt(fallen / drop)) / ms,
-    transform: place(column, start + fallen),
+    transform: place(column, top + fallen),
     easing: 'step-end',
   }));
   return {
+    start: now,
     ms,
     tracks: [
       [
         ...fall,
+        ...(departMs > fallMs
+          ? [
+              {
+                offset: fallMs / ms,
+                transform: place(column, toss.floor),
+                easing: 'step-end',
+              },
+            ]
+          : []),
         {
-          offset: fallMs / ms,
+          offset: departMs / ms,
           transform: place(column, toss.floor),
           easing: ride > 0 ? `steps(${String(ride)})` : 'step-end',
         },
