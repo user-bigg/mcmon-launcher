@@ -120,6 +120,10 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     }
   }
 
+  function isAnswering(zone: TapZone): boolean {
+    return playing.value.some(({ layer }) => layer.role === 'react' && layer.zone === zone.layer);
+  }
+
   function press(zones: readonly TapZone[], { pointIn, inView }: TapClick): void {
     const zone = zones.findLast((item) => {
       const point = pointIn(item.layer);
@@ -128,8 +132,10 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     if (tap.value === undefined || zone === undefined) {
       return;
     }
-    for (const layer of reactsOf(zone.layer)) {
-      play(layer, trackClip(layer.anim, input.now()));
+    if (!isAnswering(zone)) {
+      for (const layer of reactsOf(zone.layer)) {
+        play(layer, trackClip(layer.anim, input.now()));
+      }
     }
     const before = pressed.value.size;
     const after = new Set([...pressed.value, zone.layer]);

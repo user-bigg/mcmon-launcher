@@ -153,6 +153,7 @@ describe('taps on zones', () => {
   const zoneParts: TapLayer[] = [
     { ...base, name: 'chips', role: 'burst', at: [0, 0], anim: track(1) },
     { ...base, name: 'cow', role: 'react', zone: 'farm', anim: track(9) },
+    { ...base, name: 'hen', role: 'react', zone: 'farm', anim: track(1) },
     { ...base, name: 'cart', role: 'react', zone: 'mine', anim: track(1) },
     { ...base, name: 'boat', role: 'react', zone: 'port', anim: track(1) },
     { ...base, name: 'lamp', role: 'lit', zone: 'farm' },
@@ -215,27 +216,37 @@ describe('taps on zones', () => {
     expect(seen()).toEqual(['chips', 'cart']);
   });
 
-  it('a second click on a zone plays it anew and is not a step', () => {
-    const { click, id, seen } = zoned();
+  it('a zone answers anew only when all of its answer has ended, and it is not a step', () => {
+    const { click, end, id, seen } = zoned();
     click(farm);
-    const before = id('cow');
+    const [cow, chips] = [id('cow'), id('chips')];
+    end('hen');
     click(farm);
-    expect(id('cow')).not.toBe(before);
+    expect(id('cow')).toBe(cow);
+    expect(id('chips')).not.toBe(chips);
     expect(seen()).toEqual(['chips', 'cow', 'lamp']);
+    end('cow');
+    click(farm);
+    expect(seen()).toEqual(['chips', 'cow', 'hen', 'lamp']);
     click(mine);
     expect(seen()).toContain('half');
   });
 
   it('the finale is held by a react without a zone; zones answer in it and then go out', () => {
-    const { click, end, seen } = zoned();
+    const { click, end, id, seen } = zoned();
     for (const at of [farm, mine, port]) {
       click(at);
     }
-    end('cow');
+    const [cow, feast] = [id('cow'), id('feast')];
     click(farm);
-    expect(seen()).toEqual(['chips', 'cow', 'cart', 'boat', 'lamp', 'feast']);
+    expect([id('cow'), id('feast')]).toEqual([cow, feast]);
+    end('cow');
+    end('hen');
+    click(farm);
+    expect(id('cow')).not.toBe(cow);
+    expect(seen()).toEqual(['chips', 'cow', 'hen', 'cart', 'boat', 'lamp', 'feast']);
     end('feast');
-    expect(seen()).toEqual(['chips', 'cow', 'cart', 'boat']);
+    expect(seen()).toEqual(['chips', 'cow', 'hen', 'cart', 'boat']);
     click(farm);
     expect(seen()).not.toContain('feast');
     expect(seen()).toContain('lamp');
