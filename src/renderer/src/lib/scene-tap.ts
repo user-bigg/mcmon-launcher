@@ -1,4 +1,4 @@
-import type { ScenePoint, TapToss, TrackAnimation } from '@shared/scenes';
+import type { ScenePoint, TapToss, TapZone, TrackAnimation } from '@shared/scenes';
 import { SCENE_HEIGHT, SCENE_WIDTH } from './landscape';
 import { moveKeyframes, shift, shownKeyframes } from './layer-track';
 
@@ -8,14 +8,44 @@ export interface Clip {
   tracks: Keyframe[][];
 }
 
+interface LayerBox {
+  left: number;
+  width: number;
+  bottom: number;
+}
+
+function pictureCorner(layer: LayerBox, pixel: number): readonly [left: number, top: number] {
+  return [
+    layer.left + (layer.width - SCENE_WIDTH * pixel) / 2,
+    layer.bottom - SCENE_HEIGHT * pixel,
+  ];
+}
+
 export function pointInLayer(
   click: { clientX: number; clientY: number },
-  layer: { left: number; width: number; bottom: number },
+  layer: LayerBox,
   pixel: number,
 ): ScenePoint {
-  const left = layer.left + (layer.width - SCENE_WIDTH * pixel) / 2;
-  const top = layer.bottom - SCENE_HEIGHT * pixel;
+  const [left, top] = pictureCorner(layer, pixel);
   return [Math.floor((click.clientX - left) / pixel), Math.floor((click.clientY - top) / pixel)];
+}
+
+export function isInZone({ box }: TapZone, [column, row]: ScenePoint): boolean {
+  const [left, top, columns, rows] = box;
+  return column >= left && column < left + columns && row >= top && row < top + rows;
+}
+
+export function zoneCentre(
+  { box }: TapZone,
+  layer: LayerBox,
+  pixel: number,
+): { clientX: number; clientY: number } {
+  const [left, top] = pictureCorner(layer, pixel);
+  const [column, row, columns, rows] = box;
+  return {
+    clientX: left + (column + columns / 2) * pixel,
+    clientY: top + (row + rows / 2) * pixel,
+  };
 }
 
 export function trackClip(
@@ -41,7 +71,7 @@ export function trackClip(
 // items that step in different frames would tremble against each other.
 function departure(landed: number, speed: number): number {
   const tick = 1000 / speed;
-  return Math.ceil(landed / tick) * tick;
+  return Math.max(landed, Math.ceil(landed / tick) * tick);
 }
 
 export function tossClip(toss: TapToss, now: number, at: ScenePoint, from: ScenePoint): Clip {

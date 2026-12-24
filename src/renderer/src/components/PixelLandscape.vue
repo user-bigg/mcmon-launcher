@@ -29,7 +29,7 @@ import {
 } from '../lib/landscape';
 import { vLayerTrack, vPlayOnce } from '../lib/layer-track';
 import { createSceneClock } from '../lib/scene-clock';
-import { pointInLayer, stackTap, type Clip } from '../lib/scene-tap';
+import { pointInLayer, stackTap, zoneCentre, type Clip } from '../lib/scene-tap';
 import { useSceneTap } from '../composables/useSceneTap';
 
 const EASING = 0.08;
@@ -315,22 +315,41 @@ function onPointer(event: PointerEvent): void {
   requestFrame();
 }
 
+function isInside(rect: DOMRect, point: { clientX: number; clientY: number }): boolean {
+  return (
+    point.clientX >= rect.left &&
+    point.clientX < rect.right &&
+    point.clientY >= rect.top &&
+    point.clientY < rect.bottom
+  );
+}
+
+function layerRect(name: string): DOMRect | undefined {
+  return layerNodes()
+    .find((item) => item.dataset.layer === name)
+    ?.getBoundingClientRect();
+}
+
 function onTap(event: MouseEvent): void {
-  const rect = box();
-  const inside =
-    rect !== undefined &&
-    event.clientX >= rect.left &&
-    event.clientX < rect.right &&
-    event.clientY >= rect.top &&
-    event.clientY < rect.bottom;
-  if (!inside || !running.value || !tapReady.value || onControl(event.target)) {
+  const cover = box();
+  if (
+    cover === undefined ||
+    !isInside(cover, event) ||
+    !running.value ||
+    !tapReady.value ||
+    onControl(event.target)
+  ) {
     return;
   }
-  tap.hit((name) => {
-    const node = layerNodes().find((item) => item.dataset.layer === name);
-    return node === undefined
-      ? null
-      : pointInLayer(event, node.getBoundingClientRect(), pixel.value);
+  tap.hit({
+    pointIn: (name) => {
+      const layer = layerRect(name);
+      return layer === undefined ? null : pointInLayer(event, layer, pixel.value);
+    },
+    inView: (zone) => {
+      const layer = layerRect(zone.layer);
+      return layer !== undefined && isInside(cover, zoneCentre(zone, layer, pixel.value));
+    },
   });
 }
 

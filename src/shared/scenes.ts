@@ -84,12 +84,14 @@ export interface TapReact extends TapLayerBase {
   role: 'react';
   anim: TrackAnimation;
   on?: number[];
+  zone?: string;
 }
 
 export interface TapLit extends TapLayerBase {
   role: 'lit';
   anim?: LayerAnimation;
   on?: number[];
+  zone?: string;
 }
 
 export type TapLayer = TapBurst | TapItem | TapReact | TapLit;
@@ -101,9 +103,15 @@ export interface TapToss {
   gravity: number;
 }
 
+export interface TapZone {
+  layer: string;
+  box: readonly [column: number, row: number, columns: number, rows: number];
+}
+
 export interface SceneTap {
   steps: number;
   toss?: TapToss;
+  zones?: TapZone[];
   layers: Record<SceneTime, TapLayer[]>;
 }
 

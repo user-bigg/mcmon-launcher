@@ -849,6 +849,64 @@ describe('scenes', () => {
       expect(JSON.stringify(tapOf(parts))).not.toContain('https:');
     });
 
+    const zones = [{ layer: 'sky', box: [300, 100, 84, 76] }];
+    const zoned = { steps: 1, toss: null, zones };
+
+    it('a layer of a zone lives by the zone, its on is for launchers without zones', () => {
+      const items = [burst, { ...react, zone: 'sky', on: [9] }, { ...lit, on: [1] }];
+      const tap = tapOf(items, zoned);
+      expect(tap).toMatchObject({ zones, layers: { day: [{}, { zone: 'sky' }, { on: [1] }] } });
+      expect(tap).not.toHaveProperty('layers.day.1.on');
+    });
+
+    it.each<[string, unknown[], Record<string, unknown>]>([
+      ['a zone of an unknown layer', [burst], { ...zoned, zones: [{ ...zones[0], layer: 'x' }] }],
+      ['a repeated zone', [burst], { ...zoned, steps: 2, zones: [...zones, ...zones] }],
+      [
+        'a box past the edge',
+        [burst],
+        { ...zoned, zones: [{ layer: 'sky', box: [301, 0, 84, 1] }] },
+      ],
+      [
+        'a box below the edge',
+        [burst],
+        { ...zoned, zones: [{ layer: 'sky', box: [0, 101, 1, 76] }] },
+      ],
+      [
+        'a fraction in a box',
+        [burst],
+        { ...zoned, zones: [{ layer: 'sky', box: [0.5, 0, 1, 1] }] },
+      ],
+      ['an empty box', [burst], { ...zoned, zones: [{ layer: 'sky', box: [0, 0, 0, 1] }] }],
+      ['more steps than zones', [burst], { ...zoned, steps: 2 }],
+      ['zones with a toss', [burst, item], { ...zoned, toss }],
+      ['a layer of an unknown zone', [{ ...react, zone: 'x' }], zoned],
+      ['a layer of a zone without zones', [{ ...react, zone: 'sky' }], { toss: null }],
+    ])('%s drops the whole tap', (_case, items, patch) => {
+      expect(tapOf(items, patch)).toBeUndefined();
+    });
+
+    it('a zone needs its layer at every time of day', () => {
+      const [taiga] = scenes.filter((one) => one.key === 'taiga');
+      const isle = { name: 'isle', depth: 1, url };
+      const tapWith = (withoutIsle: string[]): unknown => {
+        const drawn = Object.fromEntries(
+          Object.entries(taiga?.layers ?? {}).map(([time, items]) => [
+            time,
+            withoutIsle.includes(time) ? items : [...items, isle],
+          ]),
+        );
+        const tap = {
+          ...zoned,
+          zones: [{ ...zones[0], layer: 'isle' }],
+          layers: { day: [burst], sunset: [burst], night: [burst] },
+        };
+        return parseScenes([{ ...taiga, layers: drawn, tap }], vi.fn())?.[0]?.scene.tap;
+      };
+      expect(tapWith([])).toBeDefined();
+      expect(tapWith(['night'])).toBeUndefined();
+    });
+
     it('a layer with an unknown role is skipped alone', () => {
       expect(tapOf([...parts, { ...lit, name: 'later', role: 'spin' }])).toEqual(tapOf(parts));
     });

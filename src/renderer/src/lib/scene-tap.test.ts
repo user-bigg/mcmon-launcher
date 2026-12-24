@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointInLayer, stackTap, tossClip, trackClip } from './scene-tap';
+import { isInZone, pointInLayer, stackTap, tossClip, trackClip, zoneCentre } from './scene-tap';
 
 const toss = { floor: 160, goal: 238, speed: 40, gravity: 200 };
 
@@ -12,6 +12,16 @@ describe('a click on a scene', () => {
       105, 126,
     ]);
     expect(pointInLayer({ clientX: 100, clientY: 499 }, { ...layer, width: 400 }, 2)[0]).toBe(92);
+  });
+
+  it('is in a zone up to its far edge, and the centre of the zone moves with the layer', () => {
+    const zone = { layer: 'farm', box: [10, 20, 30, 40] } as const;
+    expect([isInZone(zone, [10, 20]), isInZone(zone, [39, 59])]).toEqual([true, true]);
+    expect([isInZone(zone, [40, 59]), isInZone(zone, [39, 60])]).toEqual([false, false]);
+    const layer = { left: 90, width: 768, bottom: 500 };
+    const centre = zoneCentre(zone, layer, 2);
+    expect(centre).toEqual({ clientX: 140, clientY: 228 });
+    expect(pointInLayer(centre, layer, 2)).toEqual([25, 40]);
   });
 });
 
@@ -37,6 +47,19 @@ describe('the way of a tossed item', () => {
       expect(left - now - 1000).toBeGreaterThanOrEqual(-1e-6);
       expect(left - now - 1000).toBeLessThan(25);
       expect(arrives?.offset).toBe(1);
+    }
+  });
+
+  it('never leaves before it was clicked, however the tick is rounded', () => {
+    for (const speed of [7, 30, 40, 60, 90, 120]) {
+      for (let tick = 1; tick <= 400; tick += 1) {
+        const now = (tick * 1000) / speed;
+        for (const at of [now, now * (1 + Number.EPSILON), now * (1 - Number.EPSILON)]) {
+          const clip = tossClip({ ...toss, speed }, at, [0, 0], [198, 170]);
+          const offsets = (clip.tracks[0] ?? []).map((frame) => frame.offset ?? 0);
+          expect(Math.min(...offsets)).toBeGreaterThanOrEqual(0);
+        }
+      }
     }
   });
 

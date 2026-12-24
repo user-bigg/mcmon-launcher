@@ -592,6 +592,53 @@ describe('a click on the cover', () => {
     expect(view.findAll('.landscape-strip')).toHaveLength(0);
   });
 
+  it.each([
+    ['in view holds the finale back', [300, 120, 10, 10], ['chips', 'cow']],
+    ['above the cover does not', [300, 0, 10, 10], ['chips', 'cow', 'feast']],
+  ] as const)(
+    'a zone is found on its own moved layer; another zone %s',
+    async (_case, box, seen) => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(768);
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return new DOMRect(this.dataset.layer === 'isle' ? -100 : 0, 0, 768, 104);
+      });
+      const react = { depth: 1, after: 'sky', role: 'react', anim: once } as const;
+      const parts: TapLayer[] = [
+        chips,
+        { ...react, name: 'cow', zone: 'isle' },
+        { ...react, name: 'feast', on: [2] },
+      ];
+      const scene: Scene = {
+        ...pulseScene([
+          { name: 'sky', depth: 0 },
+          { name: 'isle', depth: 1 },
+        ]),
+        tap: {
+          steps: 2,
+          zones: [
+            { layer: 'isle', box: [50, 120, 10, 20] },
+            { layer: 'sky', box },
+          ],
+          layers: { day: parts, sunset: parts, night: parts },
+        },
+      };
+      const view = await mountScene({ scene, tappable: true });
+      for (const layer of ['sky', 'isle', 'chips', 'cow', 'feast']) {
+        await view.find(`[data-layer="${layer}"] img`).trigger('load');
+      }
+      const played = (): (string | undefined)[] =>
+        view.findAll('[data-tap]:not(.is-hidden)').map((node) => node.attributes('data-layer'));
+      click(cover(view), 60);
+      await flushPromises();
+      expect(played()).toEqual(['chips']);
+      click(cover(view));
+      await flushPromises();
+      expect(played()).toEqual(seen);
+    },
+  );
+
   it('is off with reduced motion and where it was not asked for', async () => {
     const off = await mountScene({ scene: tapped });
     await off.find('[data-layer="sky"] img').trigger('load');

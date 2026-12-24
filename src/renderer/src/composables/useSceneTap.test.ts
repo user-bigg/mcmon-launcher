@@ -1,6 +1,6 @@
 import { effectScope, ref, type EffectScope, type Ref } from 'vue';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Scene, TapLayer, TrackAnimation } from '@shared/scenes';
+import type { Scene, ScenePoint, TapLayer, TapZone, TrackAnimation } from '@shared/scenes';
 import { useSceneTap, type TapSprite } from './useSceneTap';
 
 function track(dur: number): TrackAnimation {
@@ -63,7 +63,7 @@ function setup(layers = parts, tossed = true): Setup {
     live,
     played,
     click: (): void => {
-      state.hit(() => [10, 20]);
+      state.hit({ pointIn: () => [10, 20], inView: () => true });
     },
     end: (name: string): void => {
       played(name)[0]?.done();
@@ -141,5 +141,133 @@ describe('taps on a scene', () => {
     live.value = true;
     expect(gauge()).toBe(false);
     expect(played('ore')).toHaveLength(0);
+  });
+});
+
+describe('taps on zones', () => {
+  const zones: TapZone[] = [
+    { layer: 'farm', box: [0, 0, 20, 20] },
+    { layer: 'mine', box: [10, 0, 20, 20] },
+    { layer: 'port', box: [100, 0, 20, 20] },
+  ];
+  const zoneParts: TapLayer[] = [
+    { ...base, name: 'chips', role: 'burst', at: [0, 0], anim: track(1) },
+    { ...base, name: 'cow', role: 'react', zone: 'farm', anim: track(9) },
+    { ...base, name: 'cart', role: 'react', zone: 'mine', anim: track(1) },
+    { ...base, name: 'boat', role: 'react', zone: 'port', anim: track(1) },
+    { ...base, name: 'lamp', role: 'lit', zone: 'farm' },
+    { ...base, name: 'half', role: 'lit', on: [2] },
+    { ...base, name: 'feast', role: 'react', on: [3], anim: track(3) },
+  ];
+  const [farm, both, mine, port, nowhere]: ScenePoint[] = [
+    [5, 5],
+    [15, 5],
+    [25, 5],
+    [105, 5],
+    [200, 5],
+  ] as const;
+
+  function zoned(
+    unseen: string[] = [],
+    live = ref(true),
+  ): {
+    click: (at: ScenePoint | undefined) => void;
+    end: (name: string) => void;
+    seen: () => string[];
+    id: (name: string) => string | undefined;
+  } {
+    const layers = { day: zoneParts, sunset: zoneParts, night: zoneParts };
+    const scene = { key: 'isles', tap: { steps: 3, zones, layers } } as unknown as Scene;
+    scope = effectScope();
+    const state = scope.run(() =>
+      useSceneTap({ scene: () => scene, time: () => 'day', live: () => live.value, now: () => 0 }),
+    );
+    if (state === undefined) {
+      throw new Error('no scope');
+    }
+    const shown = (): TapSprite[] => state.sprites.value.filter((item) => !item.hidden);
+    const find = (name: string): TapSprite | undefined =>
+      shown().find((item) => item.layer.name === name);
+    return {
+      click: (at): void => {
+        state.hit({
+          pointIn: () => at ?? null,
+          inView: (zone) => !unseen.includes(zone.layer),
+        });
+      },
+      end: (name): void => {
+        find(name)?.done();
+      },
+      seen: () => shown().map((item) => item.layer.name),
+      id: (name) => find(name)?.key,
+    };
+  }
+
+  it('past the zones only the burst answers', () => {
+    const { click, seen } = zoned();
+    click(nowhere);
+    expect(seen()).toEqual(['chips']);
+  });
+
+  it('where zones overlap the last one answers', () => {
+    const { click, seen } = zoned();
+    click(both);
+    expect(seen()).toEqual(['chips', 'cart']);
+  });
+
+  it('a second click on a zone plays it anew and is not a step', () => {
+    const { click, id, seen } = zoned();
+    click(farm);
+    const before = id('cow');
+    click(farm);
+    expect(id('cow')).not.toBe(before);
+    expect(seen()).toEqual(['chips', 'cow', 'lamp']);
+    click(mine);
+    expect(seen()).toContain('half');
+  });
+
+  it('the finale is held by a react without a zone; zones answer in it and then go out', () => {
+    const { click, end, seen } = zoned();
+    for (const at of [farm, mine, port]) {
+      click(at);
+    }
+    end('cow');
+    click(farm);
+    expect(seen()).toEqual(['chips', 'cow', 'cart', 'boat', 'lamp', 'feast']);
+    end('feast');
+    expect(seen()).toEqual(['chips', 'cow', 'cart', 'boat']);
+    click(farm);
+    expect(seen()).not.toContain('feast');
+    expect(seen()).toContain('lamp');
+  });
+
+  it('zones out of view are not waited for', () => {
+    const { click, seen } = zoned(['port']);
+    click(farm);
+    expect(seen()).not.toContain('feast');
+    click(mine);
+    expect(seen()).toContain('feast');
+  });
+
+  it('a second click ends the wait when the last zone has gone out of view', () => {
+    const unseen: string[] = [];
+    const { click, seen } = zoned(unseen);
+    click(farm);
+    click(mine);
+    expect(seen()).not.toContain('feast');
+    unseen.push('port');
+    click(mine);
+    expect(seen()).toContain('feast');
+  });
+
+  it('switched off, they forget what was pressed', () => {
+    const live = ref(true);
+    const { click, seen } = zoned([], live);
+    click(farm);
+    live.value = false;
+    live.value = true;
+    expect(seen()).toEqual([]);
+    click(mine);
+    expect(seen()).toEqual(['chips', 'cart']);
   });
 });
