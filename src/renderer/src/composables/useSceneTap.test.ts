@@ -1,5 +1,5 @@
 import { effectScope, ref, type EffectScope, type Ref } from 'vue';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scene, ScenePoint, TapLayer, TapZone, TrackAnimation } from '@shared/scenes';
 import { useSceneTap, type TapSprite } from './useSceneTap';
 
@@ -52,7 +52,13 @@ function setup(layers = parts, tossed = true): Setup {
   } as unknown as Scene;
   scope = effectScope();
   const state = scope.run(() =>
-    useSceneTap({ scene: () => scene, time: () => 'day', live: () => live.value, now: () => 0 }),
+    useSceneTap({
+      scene: () => scene,
+      time: () => 'day',
+      live: () => live.value,
+      now: () => 0,
+      after: () => (): void => undefined,
+    }),
   );
   if (state === undefined) {
     throw new Error('no scope');
@@ -181,7 +187,13 @@ describe('taps on zones', () => {
     const scene = { key: 'isles', tap: { steps: 3, zones, layers } } as unknown as Scene;
     scope = effectScope();
     const state = scope.run(() =>
-      useSceneTap({ scene: () => scene, time: () => 'day', live: () => live.value, now: () => 0 }),
+      useSceneTap({
+        scene: () => scene,
+        time: () => 'day',
+        live: () => live.value,
+        now: () => 0,
+        after: () => (): void => undefined,
+      }),
     );
     if (state === undefined) {
       throw new Error('no scope');
@@ -248,8 +260,12 @@ describe('taps on zones', () => {
     end('feast');
     expect(seen()).toEqual(['chips', 'cow', 'hen', 'cart', 'boat']);
     click(farm);
-    expect(seen()).not.toContain('feast');
+    expect(seen()).not.toContain('lamp');
+    end('cow');
+    end('hen');
+    click(farm);
     expect(seen()).toContain('lamp');
+    expect(seen()).not.toContain('feast');
   });
 
   it('zones out of view are not waited for', () => {
@@ -280,5 +296,170 @@ describe('taps on zones', () => {
     expect(seen()).toEqual([]);
     click(mine);
     expect(seen()).toEqual(['chips', 'cart']);
+  });
+});
+
+describe('a queue of answers in a zone', () => {
+  const inZone = { ...base, zone: 'block' };
+  const cubes: TapLayer[] = [
+    { ...inZone, name: 'glow', role: 'lit', turn: [2] },
+    { ...inZone, name: 'ore', role: 'lit', turn: [1] },
+    { ...inZone, name: 'crack', role: 'react', anim: track(1) },
+    { ...inZone, name: 'gem', role: 'react', turn: [2], anim: track(1) },
+    { ...base, name: 'feast', role: 'react', on: [2], anim: track(3) },
+  ];
+
+  function queued(
+    swap?: number,
+    random = false,
+  ): {
+    click: (column?: number) => void;
+    end: (name: string) => void;
+    seen: () => string[];
+    delays: number[];
+    swapNow: (count?: number) => void;
+    waiting: ReadonlySet<() => void>;
+  } {
+    const zones: TapZone[] = [
+      {
+        layer: 'block',
+        box: [0, 0, 20, 20],
+        turns: 3,
+        random,
+        ...(swap === undefined ? {} : { swap }),
+      },
+      { layer: 'farm', box: [100, 0, 20, 20] },
+    ];
+    const layers = { day: cubes, sunset: cubes, night: cubes };
+    const scene = { key: 'isles', tap: { steps: 2, zones, layers } } as unknown as Scene;
+    const waiting = new Set<() => void>();
+    const delays: number[] = [];
+    scope = effectScope();
+    const state = scope.run(() =>
+      useSceneTap({
+        scene: () => scene,
+        time: () => 'day',
+        live: () => true,
+        now: () => 0,
+        after: (ms, act) => {
+          delays.push(ms);
+          waiting.add(act);
+          return (): void => {
+            waiting.delete(act);
+          };
+        },
+      }),
+    );
+    if (state === undefined) {
+      throw new Error('no scope');
+    }
+    const shown = (): TapSprite[] => state.sprites.value.filter((item) => !item.hidden);
+    return {
+      click: (column = 5): void => {
+        state.hit({ pointIn: () => [column, 5], inView: () => true });
+      },
+      end: (name): void => {
+        shown()
+          .find((item) => item.layer.name === name)
+          ?.done();
+      },
+      seen: () => shown().map((item) => item.layer.name),
+      delays,
+      swapNow: (count = waiting.size): void => {
+        for (const act of [...waiting].slice(0, count)) {
+          waiting.delete(act);
+          act();
+        }
+      },
+      waiting,
+    };
+  }
+
+  it('goes round by the clicks that were answered', () => {
+    const { click, end, seen } = queued();
+    click();
+    expect(seen()).toEqual(['ore', 'crack']);
+    click();
+    expect(seen()).toEqual(['ore', 'crack']);
+    end('crack');
+    click();
+    expect(seen()).toEqual(['glow', 'crack', 'gem']);
+    end('crack');
+    end('gem');
+    click();
+    expect(seen()).toEqual(['crack']);
+    end('crack');
+    click();
+    expect(seen()).toEqual(['ore', 'crack']);
+  });
+
+  it('with a swap the lit layers change later than the answer starts', () => {
+    const { click, delays, end, seen, swapNow } = queued(0.42);
+    click();
+    expect(seen()).toEqual(['crack']);
+    swapNow();
+    expect(seen()).toEqual(['ore', 'crack']);
+    end('crack');
+    click();
+    expect(seen()).toEqual(['ore', 'crack', 'gem']);
+    swapNow();
+    expect(seen()).toEqual(['glow', 'crack', 'gem']);
+    expect(delays).toEqual([420, 420]);
+  });
+
+  it('starts from the first answer after the finale, and a late swap is dropped', () => {
+    const { click, end, seen, swapNow } = queued(0.42);
+    click();
+    end('crack');
+    click();
+    click(105);
+    end('feast');
+    end('crack');
+    end('gem');
+    swapNow();
+    expect(seen()).toEqual([]);
+    click();
+    swapNow();
+    expect(seen()).toEqual(['ore', 'crack']);
+  });
+
+  it('every swap comes in its time, even when the next answer has begun', () => {
+    const { click, delays, end, seen, swapNow } = queued(0.42);
+    click();
+    end('crack');
+    click();
+    swapNow(1);
+    expect(seen()).toEqual(['ore', 'crack', 'gem']);
+    swapNow();
+    expect(seen()).toEqual(['glow', 'crack', 'gem']);
+    expect(delays).toHaveLength(2);
+  });
+
+  it('a swap still waiting is dropped when the cover goes away', () => {
+    const { click, waiting } = queued(0.42);
+    click();
+    expect(waiting.size).toBe(1);
+    scope?.stop();
+    expect(waiting.size).toBe(0);
+  });
+
+  it('at random any answer may come, the same one twice too', () => {
+    const { click, end, seen } = queued(undefined, true);
+    const dice = vi.spyOn(Math, 'random');
+    const answers = [0.4, 0.5, 0, 0.99].map((value) => {
+      dice.mockReturnValueOnce(value);
+      click();
+      const now = seen();
+      end('crack');
+      end('gem');
+      return now;
+    });
+    dice.mockRestore();
+    expect(answers).toEqual([
+      ['glow', 'crack', 'gem'],
+      ['glow', 'crack', 'gem'],
+      ['ore', 'crack'],
+      ['crack'],
+    ]);
   });
 });

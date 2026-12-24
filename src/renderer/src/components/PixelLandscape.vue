@@ -133,6 +133,7 @@ const tap = useSceneTap({
   time: () => resolvedTime.value,
   live: () => props.tappable && animated.value && ready.value,
   now: sceneClock.now,
+  after: sceneClock.after,
 });
 const tapViews = computed<TapView[]>(() =>
   tap.sprites.value.map((sprite) => {

@@ -6,6 +6,13 @@ export interface SceneClock {
   now: () => number;
   setRunning: (running: boolean) => void;
   place: (animation: Animation, start: number) => void;
+  after: (ms: number, act: () => void) => () => void;
+}
+
+interface Alarm {
+  due: number;
+  act: () => void;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export function timelineNow(): number {
@@ -15,8 +22,16 @@ export function timelineNow(): number {
 export function createSceneClock(timeline: () => number = timelineNow): SceneClock {
   let held = OFF_FRAME_MS;
   let origin: number | null = null;
+  const alarms = new Set<Alarm>();
 
   const now = (): number => (origin === null ? held : timeline() - origin);
+
+  function arm(alarm: Alarm): void {
+    alarm.timer = setTimeout(() => {
+      alarms.delete(alarm);
+      alarm.act();
+    }, alarm.due - now());
+  }
 
   return {
     now,
@@ -26,9 +41,13 @@ export function createSceneClock(timeline: () => number = timelineNow): SceneClo
       }
       if (running) {
         origin = timeline() - held;
+        alarms.forEach(arm);
       } else {
         held = now();
         origin = null;
+        alarms.forEach((alarm) => {
+          clearTimeout(alarm.timer);
+        });
       }
     },
     place: (animation, start): void => {
@@ -38,6 +57,17 @@ export function createSceneClock(timeline: () => number = timelineNow): SceneClo
       } else {
         animation.startTime = origin + start;
       }
+    },
+    after: (ms, act): (() => void) => {
+      const alarm: Alarm = { due: now() + ms, act };
+      alarms.add(alarm);
+      if (origin !== null) {
+        arm(alarm);
+      }
+      return (): void => {
+        clearTimeout(alarm.timer);
+        alarms.delete(alarm);
+      };
     },
   };
 }

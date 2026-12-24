@@ -886,6 +886,32 @@ describe('scenes', () => {
       expect(tapOf(items, patch)).toBeUndefined();
     });
 
+    it('a queue of answers reaches the renderer', () => {
+      const queue = { ...zones[0], turns: 4, random: true, swap: 0.42 };
+      const items = [
+        { ...lit, zone: 'sky', turn: [1, 4] },
+        { ...react, zone: 'sky' },
+      ];
+      const tap = tapOf(items, { ...zoned, zones: [queue] });
+      expect(tap).toMatchObject({ zones: [queue], layers: { day: [{ turn: [1, 4] }, {}] } });
+      expect(tap).not.toHaveProperty('layers.day.1.turn');
+    });
+
+    it.each<[string, Record<string, unknown>, unknown?]>([
+      ['no turns at all', { turns: 0 }],
+      ['a fraction of a turn', { turns: 1.5 }],
+      ['a swap before the click', { swap: -1 }],
+      ['a random that is not a yes or no', { turns: 2, random: 'yes' }],
+      ['too many turns', { turns: 101 }],
+      ['a swap past an hour', { swap: 3601 }],
+      ['a turn past the last', { turns: 2 }, [3]],
+      ['a turn of a zone without turns', {}, [2]],
+      ['an empty list of turns', { turns: 2 }, []],
+    ])('%s drops the whole tap', (_case, patch, turn) => {
+      const items = [{ ...lit, zone: 'sky', turn }];
+      expect(tapOf(items, { ...zoned, zones: [{ ...zones[0], ...patch }] })).toBeUndefined();
+    });
+
     it('a zone needs its layer at every time of day', () => {
       const [taiga] = scenes.filter((one) => one.key === 'taiga');
       const isle = { name: 'isle', depth: 1, url };

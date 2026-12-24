@@ -85,6 +85,7 @@ export interface TapReact extends TapLayerBase {
   anim: TrackAnimation;
   on?: number[];
   zone?: string;
+  turn?: number[];
 }
 
 export interface TapLit extends TapLayerBase {
@@ -92,6 +93,7 @@ export interface TapLit extends TapLayerBase {
   anim?: LayerAnimation;
   on?: number[];
   zone?: string;
+  turn?: number[];
 }
 
 export type TapLayer = TapBurst | TapItem | TapReact | TapLit;
@@ -106,6 +108,9 @@ export interface TapToss {
 export interface TapZone {
   layer: string;
   box: readonly [column: number, row: number, columns: number, rows: number];
+  turns?: number;
+  random?: boolean;
+  swap?: number;
 }
 
 export interface SceneTap {

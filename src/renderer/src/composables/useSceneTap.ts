@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch, type ComputedRef } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef } from 'vue';
 import type {
   Scene,
   SceneLayer,
@@ -33,6 +33,7 @@ interface SceneTapInput {
   time: () => SceneTime;
   live: () => boolean;
   now: () => number;
+  after: (ms: number, act: () => void) => () => void;
 }
 
 export interface TapClick {
@@ -49,13 +50,19 @@ function isOn(layer: { on?: number[] }, step: number): boolean {
   return step > 0 && (layer.on?.includes(step) ?? true);
 }
 
+function isOnTurn(layer: { turn?: number[] }, turn: number): boolean {
+  return layer.turn?.includes(turn) ?? true;
+}
+
 function noop(): void {
   return undefined;
 }
 
 export function useSceneTap(input: SceneTapInput): SceneTapState {
   const step = ref(0);
-  const pressed = ref<ReadonlySet<string>>(new Set());
+  const litTurns = ref<ReadonlyMap<string, number>>(new Map());
+  const answerCounts = new Map<string, number>();
+  const swapCancels = new Set<() => void>();
   const playing = shallowRef<readonly Playing[]>([]);
   let lastId = 0;
   let finale: number | null = null;
@@ -66,7 +73,12 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
   function restart(): void {
     finale = null;
     step.value = 0;
-    pressed.value = new Set();
+    litTurns.value = new Map();
+    answerCounts.clear();
+    swapCancels.forEach((cancel) => {
+      cancel();
+    });
+    swapCancels.clear();
   }
 
   function play(layer: TapLayer, clip: Clip): number {
@@ -124,6 +136,34 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     return playing.value.some(({ layer }) => layer.role === 'react' && layer.zone === zone.layer);
   }
 
+  function answer(zone: TapZone): void {
+    const count = answerCounts.get(zone.layer) ?? 0;
+    const turns = zone.turns ?? 1;
+    const turn = (zone.random === true ? Math.floor(Math.random() * turns) : count % turns) + 1;
+    answerCounts.set(zone.layer, count + 1);
+    for (const layer of reactsOf(zone.layer)) {
+      if (isOnTurn(layer, turn)) {
+        play(layer, trackClip(layer.anim, input.now()));
+      }
+    }
+    light(zone, turn);
+  }
+
+  function light(zone: TapZone, turn: number): void {
+    const show = (): void => {
+      litTurns.value = new Map([...litTurns.value, [zone.layer, turn]]);
+    };
+    if (zone.swap === undefined) {
+      show();
+      return;
+    }
+    const cancel = input.after(zone.swap * 1000, () => {
+      swapCancels.delete(cancel);
+      show();
+    });
+    swapCancels.add(cancel);
+  }
+
   function press(zones: readonly TapZone[], { pointIn, inView }: TapClick): void {
     const zone = zones.findLast((item) => {
       const point = pointIn(item.layer);
@@ -132,19 +172,15 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     if (tap.value === undefined || zone === undefined) {
       return;
     }
+    const before = answerCounts.size;
     if (!isAnswering(zone)) {
-      for (const layer of reactsOf(zone.layer)) {
-        play(layer, trackClip(layer.anim, input.now()));
-      }
+      answer(zone);
     }
-    const before = pressed.value.size;
-    const after = new Set([...pressed.value, zone.layer]);
-    pressed.value = after;
     // A narrow window hides the outer zones, and the finale must not wait for them.
-    if (zones.every((item) => after.has(item.layer) || !inView(item))) {
+    if (zones.every((item) => answerCounts.has(item.layer) || !inView(item))) {
       reach(tap.value.steps);
-    } else if (after.size > before) {
-      reach(after.size);
+    } else if (answerCounts.size > before) {
+      reach(answerCounts.size);
     }
   }
 
@@ -179,7 +215,11 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     if (layer.role !== 'lit') {
       return false;
     }
-    return layer.zone === undefined ? isOn(layer, step.value) : pressed.value.has(layer.zone);
+    if (layer.zone === undefined) {
+      return isOn(layer, step.value);
+    }
+    const turn = litTurns.value.get(layer.zone);
+    return turn !== undefined && isOnTurn(layer, turn);
   }
 
   // Each picture also stands hidden, so that it is loaded before the first click needs it.
@@ -224,6 +264,8 @@ export function useSceneTap(input: SceneTapInput): SceneTapState {
     },
     { flush: 'sync' },
   );
+
+  onScopeDispose(restart);
 
   return { sprites, hit };
 }

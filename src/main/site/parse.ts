@@ -762,6 +762,10 @@ function tapSteps(value: unknown, steps: number): number[] | null {
   return on.length === 0 || on.length > steps || on.includes(null) ? null : (on as number[]);
 }
 
+function orAbsent<T>(value: unknown, read: (item: unknown) => T | null): T | null | undefined {
+  return value === undefined || value === null ? undefined : read(value);
+}
+
 function tapZone(value: unknown): TapZone | null {
   if (!isRecord(value) || typeof value.layer !== 'string') {
     return null;
@@ -774,9 +778,18 @@ function tapZone(value: unknown): TapZone | null {
   }
   const column = integer(box[0], 0, SCENE_COLUMNS - columns);
   const row = integer(box[1], 0, SCENE_ROWS - rows);
-  return column === null || row === null
+  const turns = orAbsent(value.turns, (item) => integer(item, 1, MAX_TAP_STEPS));
+  const random = orAbsent(value.random, bool);
+  const swap = orAbsent(value.swap, (item) => fraction(item, 0, MAX_ANIM_SECONDS));
+  return column === null || row === null || turns === null || random === null || swap === null
     ? null
-    : { layer: value.layer, box: [column, row, columns, rows] };
+    : {
+        layer: value.layer,
+        box: [column, row, columns, rows],
+        ...optional('turns', turns),
+        ...optional('random', random),
+        ...optional('swap', swap),
+      };
 }
 
 function tapZones(
@@ -805,15 +818,19 @@ interface TapRules {
   zones: readonly TapZone[];
 }
 
-interface TapTurn {
+interface TapWhen {
   on?: number[];
   zone?: string;
+  turn?: number[];
 }
 
-function tapTurn(value: Record<string, unknown>, { steps, zones }: TapRules): TapTurn | null {
+function tapWhen(value: Record<string, unknown>, { steps, zones }: TapRules): TapWhen | null {
   if (value.zone !== undefined && value.zone !== null) {
     const zone = zones.find((item) => item.layer === value.zone);
-    return zone === undefined ? null : { zone: zone.layer };
+    const turn = orAbsent(value.turn, (item) => tapSteps(item, zone?.turns ?? 1));
+    return zone === undefined || turn === null
+      ? null
+      : { zone: zone.layer, ...optional('turn', turn) };
   }
   if (value.on === undefined || value.on === null) {
     return {};
@@ -836,7 +853,7 @@ function tapLayer(value: Record<string, unknown>, rules: TapRules): SourcedTapLa
   const base = { name, depth, after: value.after };
   const at = tapPoint(value.at);
   const once = playedOnce(anim);
-  const turn = tapTurn(value, rules);
+  const when = tapWhen(value, rules);
   switch (role) {
     case 'burst':
       return at === null || once === null
@@ -845,13 +862,13 @@ function tapLayer(value: Record<string, unknown>, rules: TapRules): SourcedTapLa
     case 'item':
       return at === null ? null : { url, layer: { ...base, role, at } };
     case 'react':
-      return once === null || turn === null
+      return once === null || when === null
         ? null
-        : { url, layer: { ...base, role, anim: once, ...turn } };
+        : { url, layer: { ...base, role, anim: once, ...when } };
     case 'lit':
-      return turn === null
+      return when === null
         ? null
-        : { url, layer: { ...base, role, ...optional('anim', anim), ...turn } };
+        : { url, layer: { ...base, role, ...optional('anim', anim), ...when } };
   }
 }
 
