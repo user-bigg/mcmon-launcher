@@ -650,3 +650,104 @@ describe('a click on the cover', () => {
     expect(names(reduced)).toEqual(['sky']);
   });
 });
+
+describe('a cover that watches the pointer', () => {
+  const watched = pulseScene([
+    { name: 'sky', depth: 0 },
+    { name: 'face', depth: 0, look: { at: [192, 130], reach: [4, 2], range: [90, 60] } },
+    { name: 'lamp', depth: 0, near: { at: [192, 130], radius: 60 } },
+  ]);
+
+  const layer = (view: VueWrapper, name: string): HTMLElement =>
+    view.find<HTMLElement>(`[data-layer="${name}"]`).element;
+
+  async function frames(count: number): Promise<void> {
+    for (let at = 0; at < count; at += 1) {
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  }
+
+  function point(clientX: number, clientY: number): void {
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY }));
+  }
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(768);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(104);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 768, 104),
+    );
+  });
+
+  it('turns to it anywhere in the window, lights up near it and rests without focus', async () => {
+    const view = await mountScene({ scene: watched });
+    expect(layer(view, 'lamp').classList).toContain('is-near');
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+    point(384, 12);
+    await frames(2);
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('1');
+    point(384, 5000);
+    await frames(60);
+    expect(layer(view, 'face').style.transform).toBe('translate3d(0px, 4px, 0)');
+    expect(layer(view, 'sky').style.transform).toBe('translate3d(0px, 0px, 0)');
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('0');
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    expect(layer(view, 'face').style.transform).toBe('');
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+    point(384, 12);
+    await frames(2);
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+  });
+
+  it('adds the look to the parallax of the layer', async () => {
+    const look = { at: [0, 0], reach: [10, 0], range: [1, 1] } as const;
+    const scene = pulseScene([
+      { name: 'body', depth: 1 },
+      { name: 'face', depth: 1, look },
+      { name: 'sky', depth: 0 },
+    ]);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+    const view = await mountScene({ scene });
+    layer(view, 'sky').dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, clientX: 600, clientY: 50 }),
+    );
+    await frames(120);
+    const across = (name: string): number =>
+      Number.parseFloat(layer(view, name).style.transform.slice('translate3d('.length));
+    expect(across('body')).toBeLessThan(0);
+    expect(across('face') - across('body')).toBe(20);
+  });
+
+  it('does not follow a finger, and a scene that does not look lets the pointer go', async () => {
+    const view = await mountScene({ scene: watched });
+    window.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 384, clientY: 12, pointerType: 'touch' }),
+    );
+    await frames(2);
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+    const dropped = vi.spyOn(window, 'removeEventListener');
+    await view.setProps({ scene: { ...pulseScene([{ name: 'sky', depth: 0 }]), key: 'plain' } });
+    expect(dropped).toHaveBeenCalledWith('pointermove', expect.any(Function));
+    await view.setProps({ scene: watched });
+    point(384, 12);
+    await frames(2);
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('1');
+  });
+
+  it('rests with reduced motion', async () => {
+    reducedMotion(true);
+    const view = await mountScene({ scene: watched });
+    point(384, 12);
+    await frames(2);
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+  });
+
+  it.each([{ still: true }, { parallax: false }])('rests with %o', async (props) => {
+    const view = await mountScene({ scene: watched, ...props });
+    point(384, 5000);
+    await frames(2);
+    expect(layer(view, 'face').style.transform).toBe('');
+    expect(layer(view, 'lamp').style.getPropertyValue('--lx-near')).toBe('');
+  });
+});

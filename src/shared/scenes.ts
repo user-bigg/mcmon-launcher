@@ -55,10 +55,23 @@ export interface TrackAnimation extends LayerAnimation {
   track: LayerTrack;
 }
 
+export interface LayerLook {
+  at: readonly [column: number, row: number];
+  reach: readonly [columns: number, rows: number];
+  range: readonly [columns: number, rows: number];
+}
+
+export interface LayerNear {
+  at: readonly [column: number, row: number];
+  radius: number;
+}
+
 export interface SceneLayer {
   name: string;
   depth: number;
   anim?: LayerAnimation;
+  look?: LayerLook;
+  near?: LayerNear;
 }
 
 interface TapLayerBase {

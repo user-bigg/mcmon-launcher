@@ -28,6 +28,8 @@ import {
   SCENE_PURPOSES,
   SCENE_TIMES,
   type LayerAnimation,
+  type LayerLook,
+  type LayerNear,
   type LayerTrack,
   type Scene,
   type SceneLayer,
@@ -574,6 +576,7 @@ const MAX_ANIM_SECONDS = 3600;
 const MAX_ANIM_STEPS = 10_000;
 const DEFAULT_AMPLITUDE = 2;
 const MAX_TRACK_POINTS = 128;
+const MAX_LOOK_RANGE = 1000;
 // The site allows points 0.05 s apart but rounds their shares to five digits, so a gap may come
 // out a little shorter.
 const MIN_TRACK_GAP_SECONDS = 0.05 - 0.001;
@@ -693,6 +696,40 @@ function animation(value: unknown): LayerAnimation | undefined {
   };
 }
 
+function pair(
+  value: unknown,
+  [columns, rows]: readonly [number, number],
+  [leastColumns, leastRows]: readonly [number, number],
+): readonly [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return null;
+  }
+  const across = fraction(value[0], leastColumns, columns);
+  const down = fraction(value[1], leastRows, rows);
+  return across === null || down === null ? null : [across, down];
+}
+
+const FRAME = [SCENE_COLUMNS, SCENE_ROWS] as const;
+
+function layerLook(value: unknown): LayerLook | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const at = pair(value.at, FRAME, [0, 0]);
+  const reach = pair(value.reach, FRAME, [-SCENE_COLUMNS, -SCENE_ROWS]);
+  const range = pair(value.range, [MAX_LOOK_RANGE, MAX_LOOK_RANGE], [1, 1]);
+  return at === null || reach === null || range === null ? null : { at, reach, range };
+}
+
+function layerNear(value: unknown): LayerNear | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const at = pair(value.at, FRAME, [0, 0]);
+  const radius = fraction(value.radius, 1, MAX_LOOK_RANGE);
+  return at === null || radius === null ? null : { at, radius };
+}
+
 function layer(value: unknown): SourcedLayer | null {
   if (!isRecord(value)) {
     return null;
@@ -702,11 +739,24 @@ function layer(value: unknown): SourcedLayer | null {
   const url = httpsUrl(value.url);
   return !name || depth === null || url === null
     ? null
-    : { name: value.name as string, depth, url, ...optional('anim', animation(value.anim)) };
+    : {
+        name: value.name as string,
+        depth,
+        url,
+        ...optional('anim', animation(value.anim)),
+        ...optional('look', layerLook(value.look)),
+        ...optional('near', layerNear(value.near)),
+      };
 }
 
-function sceneLayer({ name, depth, anim }: SourcedLayer): SceneLayer {
-  return { name, depth, ...optional('anim', anim) };
+function sceneLayer({ name, depth, anim, look, near }: SourcedLayer): SceneLayer {
+  return {
+    name,
+    depth,
+    ...optional('anim', anim),
+    ...optional('look', look),
+    ...optional('near', near),
+  };
 }
 
 function layers(value: unknown): SourcedLayer[] | null {

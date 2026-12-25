@@ -2,6 +2,8 @@ import type { CoverTime } from '@shared/catalog';
 import type {
   LayerAnimation,
   LayerAnimationType,
+  LayerLook,
+  LayerNear,
   Scene,
   SceneClock,
   SceneDates,
@@ -47,6 +49,8 @@ export interface PlacedLayer {
   depth: number;
   url: string;
   motion: LayerMotion | null;
+  look?: LayerLook;
+  near?: LayerNear;
 }
 
 const CLOUDS_DRIFT_SECONDS = 240;
@@ -275,7 +279,7 @@ export function layerUrl(source: LayerSource, ref: LayerRef): string {
 export function placeLayer(
   scene: string,
   time: SceneTime,
-  { name, depth, anim }: SceneLayer,
+  { name, depth, anim, look, near }: SceneLayer,
   source: LayerSource,
 ): PlacedLayer {
   return {
@@ -283,6 +287,8 @@ export function placeLayer(
     depth,
     url: layerUrl(source, { scene, time, layer: name }),
     motion: layerMotion(name, anim),
+    ...(look === undefined ? {} : { look }),
+    ...(near === undefined ? {} : { near }),
   };
 }
 

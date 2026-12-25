@@ -801,6 +801,48 @@ describe('scenes', () => {
     expect(trackAnim(track)).not.toHaveProperty('track');
   });
 
+  describe('layers that watch the pointer', () => {
+    const look = { at: [204, 151], reach: [1.2, -0.7], range: [90, 60] };
+    const near = { at: [84, 146], radius: 62 };
+
+    function layerOf(patch: Record<string, unknown>): unknown {
+      const [taiga] = scenes.filter((item) => item.key === 'taiga');
+      const day = [{ ...taiga?.layers.day[0], anim: undefined, ...patch }];
+      const parsed = parseScenes([{ ...taiga, layers: { day, sunset: day, night: day } }], vi.fn());
+      return parsed?.[0]?.scene.layers.day[0];
+    }
+
+    it('look and near reach the renderer', () => {
+      expect(layerOf({ look, near })).toEqual({ name: 'sky', depth: 0, look, near });
+    });
+
+    it('the limits themselves are allowed', () => {
+      const widest = { at: [384, 176], reach: [-384, -176], range: [1, 1000] };
+      const farthest = { at: [0, 0], radius: 1000 };
+      expect(layerOf({ look: widest, near: farthest })).toMatchObject({
+        look: widest,
+        near: farthest,
+      });
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['null', { look: null, near: null }],
+      ['a word', { look: 'mouse', near: 'mouse' }],
+      ['a negative point', { look: { ...look, at: [-1, 0] }, near: { ...near, at: [0, -1] } }],
+      ['a range too wide', { look: { ...look, range: [90, 1001] } }],
+      ['a radius too wide', { near: { ...near, radius: 1001 } }],
+      ['no range', { look: { ...look, range: undefined } }],
+      ['a zero range', { look: { ...look, range: [0, 60] } }],
+      ['a reach past the frame', { look: { ...look, reach: [385, 0] } }],
+      ['a point past the frame', { look: { ...look, at: [204, 177] } }],
+      ['three numbers', { look: { ...look, at: [1, 2, 3] } }],
+      ['a zero radius', { near: { ...near, radius: 0 } }],
+      ['a radius in words', { near: { ...near, radius: '62' } }],
+    ])('%s leaves the layer without the field', (_case, patch) => {
+      expect(layerOf(patch)).toEqual({ name: 'sky', depth: 0 });
+    });
+  });
+
   describe('tap', () => {
     const url = 'https://mc-mon.ru/images/landscapes/taiga-day/part.png';
     const anim = {

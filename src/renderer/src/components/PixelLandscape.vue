@@ -29,6 +29,7 @@ import {
 } from '../lib/landscape';
 import { vLayerTrack, vPlayOnce } from '../lib/layer-track';
 import { createSceneClock } from '../lib/scene-clock';
+import { createSceneLook, lookShift, nearLevel } from '../lib/scene-look';
 import { pointInLayer, stackTap, zoneCentre, type Clip } from '../lib/scene-tap';
 import { useSceneTap } from '../composables/useSceneTap';
 
@@ -255,6 +256,22 @@ function layerView(layer: PlacedLayer, live: boolean): LayerView {
 }
 
 const pointer = { target: 0, current: 0, frame: 0 };
+const lookingLayers = computed(
+  () =>
+    new Map(
+      layers.value.filter(({ look, near }) => look ?? near).map((layer) => [layer.name, layer]),
+    ),
+);
+const looksAround = computed(() => moving.value && lookingLayers.value.size > 0);
+const sceneLook = createSceneLook({
+  frame: () => ({
+    width: width.value,
+    height: boxHeight.value,
+    pixel: pixel.value,
+    shift: shift.value,
+  }),
+  requestFrame,
+});
 let listening = false;
 let clockTimer: ReturnType<typeof setInterval> | undefined;
 let resizeObserver: ResizeObserver | undefined;
@@ -280,6 +297,7 @@ function render(): void {
     parallaxRoom(width.value, pixel.value, shift.value),
     deepest,
   );
+  const point = sceneLook.point();
   for (const node of nodes) {
     const x = parallaxOffset({
       pointer: pointer.current,
@@ -287,15 +305,32 @@ function render(): void {
       width: width.value,
       reach,
     });
-    node.style.transform = `translate3d(${String(x)}px, 0, 0)`;
+    const layer = lookingLayers.value.get(node.dataset.layer ?? '');
+    if (layer?.near !== undefined && point !== null) {
+      node.style.setProperty('--lx-near', String(nearLevel(layer.near, point)));
+    }
+    const [across, down] = lookOffset(layer, point);
+    node.style.transform = `translate3d(${String(x + across)}px, ${String(down)}px, 0)`;
   }
+}
+
+function lookOffset(
+  layer: PlacedLayer | undefined,
+  point: readonly [number, number] | null,
+): readonly [number, number] {
+  if (layer?.look === undefined || point === null) {
+    return [0, 0];
+  }
+  const [columns, rows] = lookShift(layer.look, point);
+  return [Math.round(columns * pixel.value), Math.round(rows * pixel.value)];
 }
 
 function tick(): void {
   pointer.frame = 0;
   pointer.current += (pointer.target - pointer.current) * EASING;
+  const looking = sceneLook.step();
   render();
-  if (Math.abs(pointer.target - pointer.current) >= SETTLED) {
+  if (looking || Math.abs(pointer.target - pointer.current) >= SETTLED) {
     requestFrame();
   }
 }
@@ -314,6 +349,27 @@ function onPointer(event: PointerEvent): void {
   const offset = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
   pointer.target = Math.max(-1, Math.min(1, offset));
   requestFrame();
+}
+
+// The whole window is watched: what is on the cover also looks down to where the page is read.
+function onLook(event: PointerEvent): void {
+  const rect = box();
+  if (rect !== undefined && event.pointerType !== 'touch') {
+    sceneLook.follow([event.clientX - rect.left, event.clientY - rect.top]);
+  }
+}
+
+function startLook(): void {
+  window.addEventListener('pointermove', onLook, { passive: true });
+  sceneLook.start();
+}
+
+function stopLook(): void {
+  window.removeEventListener('pointermove', onLook);
+  sceneLook.stop();
+  for (const node of layerNodes()) {
+    node.style.removeProperty('--lx-near');
+  }
 }
 
 function isInside(rect: DOMRect, point: { clientX: number; clientY: number }): boolean {
@@ -427,9 +483,17 @@ watch(moving, (isMoving) => {
   reset();
 });
 
-// A sprite added between pointer moves would stand without the shift its layer already has.
+watch(looksAround, (isLooking) => {
+  if (isLooking) {
+    startLook();
+  } else {
+    stopLook();
+  }
+});
+
+// A layer added between pointer moves would stand without the shift its scene already has.
 watch(
-  tapViews,
+  [tapViews, layers],
   () => {
     if (moving.value) {
       render();
@@ -461,6 +525,9 @@ onMounted(() => {
   if (moving.value) {
     start();
   }
+  if (looksAround.value) {
+    startLook();
+  }
   watch(
     () => props.time === 'auto',
     (auto) => {
@@ -479,6 +546,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   tapTarget?.removeEventListener('click', onTap);
+  stopLook();
   stop();
   clearTimeout(overdueTimer);
   clearTimeout(holdTimer);
@@ -514,6 +582,7 @@ onBeforeUnmount(() => {
       :class="{
         'is-pending': layer.pending,
         'is-builtin': layer.builtin,
+        'is-near': layer.near !== undefined,
         'is-hidden': 'hidden' in layer && layer.hidden,
       }"
       :data-tap="'key' in layer ? '' : undefined"
@@ -603,6 +672,10 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background-color: var(--lx-scene-sky);
+}
+
+.landscape-layer.is-near {
+  opacity: var(--lx-near, 0);
 }
 
 .landscape:not(.is-ready, .is-stand-in)::before,
